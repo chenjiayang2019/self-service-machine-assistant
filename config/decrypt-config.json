@@ -1,0 +1,49 @@
+{
+  "decryptors": [
+    {
+      "id": "device_type_a",
+      "name": "Device Type A Decryptor",
+      "enabled": true,
+      "dllPath": "decryptors\\device_a.dll",
+      "functionName": "DecryptDevice",
+      "functionName32": "DecryptDevice32",
+      "parameters": {
+        "key": "default_key_123",
+        "mode": "AES256",
+        "timeout": 5000
+      },
+      "matchRules": [
+        {
+          "type": "hardwareId",
+          "pattern": "USB\\ VID_1234&PID_5678"
+        },
+        {
+          "type": "deviceClass",
+          "pattern": "USB"
+        }
+      ]
+    },
+    {
+      "id": "device_type_b",
+      "name": "Device Type B Decryptor",
+      "enabled": true,
+      "dllPath": "decryptors\\device_b.dll",
+      "functionName": "InitializeAndDecrypt",
+      "parameters": {
+        "key": "custom_key_456",
+        "mode": "RSA",
+        "timeout": 10000
+      }
+    }
+  ],
+  "globalSettings": {
+    "defaultTimeout": 30000,
+    "enableLogging": true,
+    "allowRemoteDll": false,
+    "dllSearchPaths": [
+      ".\\decryptors",
+      ".\\bin\\decryptors",
+      "C:\\Program Files\\ThisDLL\\decryptors"
+    ]
+  }
+}

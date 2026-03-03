@@ -1,0 +1,1450 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>设备管理器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #f5f5f5;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            padding: 24px;
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 24px;
+        }
+
+        .nav-tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 10px;
+            flex-wrap: wrap;
+        }
+
+        .nav-tab {
+            padding: 8px 16px;
+            cursor: pointer;
+            border: none;
+            background: none;
+            font-size: 14px;
+            color: #666;
+            border-radius: 6px;
+        }
+
+        .nav-tab:hover {
+            background: #f0f0f0;
+        }
+
+        .nav-tab.active {
+            background: #667eea;
+            color: white;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        .device-list {
+            border: 1px solid #eee;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .device-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 16px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .device-item:last-child {
+            border-bottom: none;
+        }
+
+        .device-item:hover {
+            background: #f9f9f9;
+        }
+
+        .device-name {
+            font-weight: 500;
+            color: #333;
+        }
+
+        .device-status {
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .device-status.error {
+            background: #ffebee;
+            color: #c62828;
+        }
+
+        .btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 6px;
+            font-size: 13px;
+            cursor: pointer;
+            margin-left: 10px;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+
+        .stream-container {
+            text-align: center;
+            padding: 20px;
+        }
+
+        .stream-container img {
+            max-width: 100%;
+            border-radius: 8px;
+            border: 2px solid #667eea;
+        }
+
+        .stream-url {
+            margin: 15px 0;
+            padding: 10px;
+            background: #f5f5f5;
+            border-radius: 6px;
+            word-break: break-all;
+            font-family: monospace;
+            font-size: 12px;
+        }
+
+        select,
+        input[type="number"],
+        input[type="text"] {
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            margin-right: 10px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #999;
+        }
+
+        .api-list {
+            border: 1px solid #eee;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .api-item {
+            padding: 12px 16px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .api-item:last-child {
+            border-bottom: none;
+        }
+
+        .api-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 6px;
+        }
+
+        .method-get {
+            padding: 2px 8px;
+            background: #28a745;
+            color: white;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+
+        .method-post {
+            padding: 2px 8px;
+            background: #007bff;
+            color: white;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+
+        .method-put {
+            padding: 2px 8px;
+            background: #fd7e14;
+            color: white;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+
+        .path {
+            font-family: monospace;
+            font-size: 13px;
+            color: #333;
+        }
+
+        .api-desc {
+            font-size: 12px;
+            color: #666;
+            margin-left: 56px;
+        }
+
+        .api-note {
+            margin-top: 12px;
+            padding: 10px;
+            background: #fff3cd;
+            border-radius: 6px;
+            font-size: 12px;
+            color: #856404;
+        }
+
+        .options-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+
+        .option-group {
+            border: 1px solid #eee;
+            border-radius: 8px;
+            padding: 12px;
+        }
+
+        .option-group h4 {
+            margin-bottom: 10px;
+            color: #667eea;
+            font-size: 14px;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 8px;
+        }
+
+        .option-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .option-item label {
+            flex: 1;
+            font-size: 13px;
+            color: #555;
+        }
+
+        .option-item input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            margin-right: 8px;
+        }
+
+        .option-item input[type="number"],
+        .option-item select,
+        .option-item input[type="text"] {
+            width: 100px;
+            padding: 4px 8px;
+            font-size: 12px;
+        }
+
+        .option-item select {
+            width: 120px;
+        }
+
+        .code-block {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 12px;
+            border-radius: 6px;
+            font-family: 'Consolas', monospace;
+            font-size: 12px;
+            overflow-x: auto;
+            margin: 10px 0;
+            white-space: pre-wrap;
+        }
+
+        .section-title {
+            font-size: 16px;
+            color: #333;
+            margin: 20px 0 10px 0;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #667eea;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>设备管理器</h1>
+
+        <div class="nav-tabs">
+            <button class="nav-tab active" onclick="showTab('devices')">设备列表</button>
+            <button class="nav-tab" onclick="showTab('stream')">视频流</button>
+            <button class="nav-tab" onclick="showTab('options')">流配置</button>
+            <button class="nav-tab" onclick="showTab('api')">接口文档</button>
+        </div>
+
+        <div id="devices" class="tab-content active">
+            <div id="deviceListContainer">
+                <div class="loading">加载中...</div>
+            </div>
+        </div>
+
+        <div id="stream" class="tab-content">
+            <div class="stream-container">
+                <div style="margin-bottom:15px;">
+                    <select id="cameraSelect">
+                        <option value="">选择设备...</option>
+                    </select>
+                    <button class="btn btn-primary" id="startBtn" onclick="startCamera()">启动</button>
+                    <button class="btn btn-danger" id="stopBtn" onclick="stopCamera()" disabled>停止</button>
+                    <span id="wsStatus" style="margin-left:10px; font-size:12px; color:#999;">WebSocket: 未连接</span>
+                </div>
+                <div class="stream-url" id="streamUrl">-</div>
+                <img id="liveStream" style="display:none;" width="640" height="480" />
+                <div id="detectionPanel"
+                    style="display:none; margin-top:15px; padding:15px; background:#f5f5f5; border-radius:8px;">
+                    <h4 style="margin:0 0 10px 0; color:#333;">实时检测结果</h4>
+                    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px;">
+                        <div style="text-align:center; padding:10px; background:white; border-radius:6px;">
+                            <div style="font-size:24px; font-weight:bold; color:#e74c3c;" id="faceCount">0</div>
+                            <div style="font-size:12px; color:#666;">人脸</div>
+                        </div>
+                        <div style="text-align:center; padding:10px; background:white; border-radius:6px;">
+                            <div style="font-size:24px; font-weight:bold; color:#f39c12;" id="motionCount">0</div>
+                            <div style="font-size:12px; color:#666;">运动</div>
+                        </div>
+                        <div style="text-align:center; padding:10px; background:white; border-radius:6px;">
+                            <div style="font-size:24px; font-weight:bold; color:#27ae60;" id="qrCodeCount">0</div>
+                            <div style="font-size:12px; color:#666;">二维码</div>
+                        </div>
+                    </div>
+                    <h5 style="margin:15px 0 10px 0; color:#333;">检测历史记录</h5>
+                    <div id="detectionHistory"
+                        style="max-height:200px; overflow-y:auto; background:white; border-radius:6px; padding:10px;">
+                        <div style="color:#999; font-size:12px; text-align:center;">暂无检测记录</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="options" class="tab-content">
+            <div style="margin-bottom:15px;">
+                <select id="optionsDeviceSelect">
+                    <option value="">选择设备...</option>
+                </select>
+                <button class="btn btn-primary" onclick="loadOptions()">加载配置</button>
+                <button class="btn btn-success" onclick="saveOptions()">保存配置</button>
+                <button class="btn btn-danger" onclick="resetOptions()">重置</button>
+            </div>
+
+            <div class="options-grid" id="optionsContainer">
+                <div class="option-group">
+                    <h4>🎨 基础效果</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_grayscale"> 灰度</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_invert"> 反色</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_sepia"> 复古</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_emboss"> 浮雕</label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>🔍 滤镜效果</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_blur"> 模糊</label>
+                        <input type="number" id="opt_blurKernelSize" value="5" min="3" max="15" title="核大小">
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_sharpen"> 锐化</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_contrastEnhance"> 对比度增强</label>
+                    </div>
+                    <div class="option-item">
+                        <label>Alpha: <input type="number" id="opt_contrastAlpha" value="1.5" step="0.1" min="0.1"
+                                max="3"></label>
+                    </div>
+                    <div class="option-item">
+                        <label>Beta: <input type="number" id="opt_contrastBeta" value="0" min="-100" max="100"></label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>📐 几何变换</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_flip"> 翻转</label>
+                        <select id="opt_flipCode">
+                            <option value="1">水平</option>
+                            <option value="0">垂直</option>
+                            <option value="-1">对角</option>
+                        </select>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_rotate"> 旋转</label>
+                        <input type="number" id="opt_rotateAngle" value="90" min="0" max="360" title="角度">
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_resize"> 缩放</label>
+                    </div>
+                    <div class="option-item">
+                        <label>宽: <input type="number" id="opt_resizeWidth" value="640" min="100" max="1920"></label>
+                    </div>
+                    <div class="option-item">
+                        <label>高: <input type="number" id="opt_resizeHeight" value="480" min="100" max="1080"></label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>🔬 边缘检测</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_edgeDetection"> 启用</label>
+                        <select id="opt_edgeMethod">
+                            <option value="canny">Canny</option>
+                            <option value="sobel">Sobel</option>
+                            <option value="laplacian">Laplacian</option>
+                        </select>
+                    </div>
+                    <div class="option-item">
+                        <label>阈值1: <input type="number" id="opt_cannyThreshold1" value="50" min="0" max="255"></label>
+                    </div>
+                    <div class="option-item">
+                        <label>阈值2: <input type="number" id="opt_cannyThreshold2" value="150" min="0" max="255"></label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>🧪 形态学操作</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_erode"> 腐蚀</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_dilate"> 膨胀</label>
+                    </div>
+                    <div class="option-item">
+                        <label>核大小: <input type="number" id="opt_morphKernelSize" value="3" min="1" max="10"></label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>📊 阈值处理</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_threshold"> 启用</label>
+                    </div>
+                    <div class="option-item">
+                        <label>阈值: <input type="number" id="opt_thresholdValue" value="127" min="0" max="255"></label>
+                    </div>
+                    <div class="option-item">
+                        <label>类型:
+                            <select id="opt_thresholdType">
+                                <option value="binary">二值化</option>
+                                <option value="binary_inv">反二值化</option>
+                                <option value="trunc">截断</option>
+                                <option value="tozero">归零</option>
+                                <option value="otsu">Otsu</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>🎯 特征检测</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_contours"> 轮廓检测</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_houghLines"> 霍夫直线</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_cornerDetection"> 角点检测</label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>👤 人脸检测</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_faceDetection"> 启用人脸检测</label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>🎬 运动检测</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_motionDetection"> 启用运动检测</label>
+                    </div>
+                    <div class="option-item">
+                        <label>阈值: <input type="number" id="opt_motionThreshold" value="25" min="1" max="100"></label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>📱 二维码检测</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_qrCodeDetection"> 启用二维码检测</label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>🖼️ 图像增强</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_histogramEqualize"> 直方图均衡化</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_medianBlur"> 中值滤波</label>
+                        <input type="number" id="opt_medianKernelSize" value="5" min="3" max="15" title="核大小">
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_bilateralFilter"> 双边滤波</label>
+                    </div>
+                    <div class="option-item">
+                        <label>D: <input type="number" id="opt_bilateralD" value="9" min="1" max="15"></label>
+                        <label>σColor: <input type="number" id="opt_bilateralSigmaColor" value="75" min="1"
+                                max="300"></label>
+                        <label>σSpace: <input type="number" id="opt_bilateralSigmaSpace" value="75" min="1"
+                                max="300"></label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>🎨 特效滤镜</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_cartoonEffect"> 卡通效果</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_sketchEffect"> 素描效果</label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>🎭 自适应阈值</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_adaptiveThreshold"> 启用</label>
+                    </div>
+                    <div class="option-item">
+                        <label>块大小: <input type="number" id="opt_adaptiveBlockSize" value="11" min="3" max="31"></label>
+                    </div>
+                    <div class="option-item">
+                        <label>常数C: <input type="number" id="opt_adaptiveC" value="2" min="-10" max="10"></label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>🌈 颜色过滤</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_colorFilter"> 启用HSV颜色过滤</label>
+                    </div>
+                    <div class="option-item">
+                        <label>H: <input type="number" id="opt_colorMinH" value="0" min="0" max="180"> - <input
+                                type="number" id="opt_colorMaxH" value="180" min="0" max="180"></label>
+                    </div>
+                    <div class="option-item">
+                        <label>S: <input type="number" id="opt_colorMinS" value="50" min="0" max="255"> - <input
+                                type="number" id="opt_colorMaxS" value="255" min="0" max="255"></label>
+                    </div>
+                    <div class="option-item">
+                        <label>V: <input type="number" id="opt_colorMinV" value="50" min="0" max="255"> - <input
+                                type="number" id="opt_colorMaxV" value="255" min="0" max="255"></label>
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>📝 叠加信息</h4>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_drawTimestamp"> 显示时间戳</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_drawFps"> 显示FPS</label>
+                    </div>
+                    <div class="option-item">
+                        <label><input type="checkbox" id="opt_watermark"> 水印</label>
+                        <input type="text" id="opt_watermarkText" value="OpenCV" placeholder="水印文字">
+                    </div>
+                </div>
+
+                <div class="option-group">
+                    <h4>⚙️ 编码设置</h4>
+                    <div class="option-item">
+                        <label>JPEG质量: <input type="number" id="opt_jpegQuality" value="75" min="10" max="100"></label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="api" class="tab-content">
+            <h3 class="section-title">基础接口</h3>
+            <div class="api-list">
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span class="path">/devices</span></div>
+                    <div class="api-desc">获取设备列表</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// 响应: { "status": "success", "data":
+                        [{ "DeviceID": "...", "Name": "...", "Status": "OK", "ConnectionType": "Camera" }] }</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-post">POST</span><span class="path">/device/start</span>
+                    </div>
+                    <div class="api-desc">启动设备</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// Body: { "deviceId":
+                        "USB\\VID_xxxx..." }
+                        // 响应: { "status": "success", "streamUrl": "http://localhost:8080/stream/xxx" }</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-post">POST</span><span class="path">/device/stop</span>
+                    </div>
+                    <div class="api-desc">停止设备</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// Body: { "deviceId":
+                        "USB\\VID_xxxx..." }
+                        // 响应: { "status": "success", "message": "Device stopped" }</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span
+                            class="path">/stream/{deviceIdBase64}</span></div>
+                    <div class="api-desc">获取视频流 (MJPEG)，可直接用于 &lt;img src="..."&gt;</div>
+                </div>
+            </div>
+
+            <h3 class="section-title">流配置接口</h3>
+            <div class="api-list">
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span
+                            class="path">/stream/options/{deviceIdBase64}</span></div>
+                    <div class="api-desc">获取当前流的配置参数</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// 响应: { "status": "success", "data":
+                        { "grayscale": false, "blur": false, ... } }</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-post">POST</span><span
+                            class="path">/stream/options/{deviceIdBase64}</span></div>
+                    <div class="api-desc">更新流配置参数 (实时生效，无需重启)</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// Body: { "grayscale": true,
+                        "faceDetection": true }
+                        // 响应: { "status": "success", "message": "Stream options updated" }</div>
+                </div>
+            </div>
+
+            <h3 class="section-title">检测结果接口</h3>
+            <div class="api-list">
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span
+                            class="path">/stream/detection/{deviceIdBase64}</span></div>
+                    <div class="api-desc">获取单个设备的实时检测结果 (人脸、运动、二维码)</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// 响应: {
+                        // "status": "success",
+                        // "data": {
+                        // "timestamp": "2026-03-02T09:00:00",
+                        // "faceCount": 2,
+                        // "faces": [{ "x": 100, "y": 150, "width": 80, "height": 100, "eyeCount": 2 }],
+                        // "motionCount": 1,
+                        // "motions": [{ "x": 200, "y": 300, "width": 150, "height": 200, "area": 15000 }],
+                        // "qrCodeCount": 0,
+                        // "qrCodes": []
+                        // }
+                        // }</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span
+                            class="path">/stream/detection</span></div>
+                    <div class="api-desc">获取所有设备的检测结果</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// 响应: {
+                        // "status": "success",
+                        // "data": {
+                        // "设备ID1": { "faceCount": 2, "faces": [...], ... },
+                        // "设备ID2": { "motionCount": 1, "motions": [...], ... }
+                        // }
+                        // }</div>
+                </div>
+            </div>
+
+            <h4 style="margin:15px 0 10px 0; color:#333;">检测结果数据结构</h4>
+            <div class="api-note" style="background:#fff3e0; color:#e65100; font-size:11px;">
+                <strong>FaceInfo 人脸信息：</strong><br>
+                • x, y: 人脸区域左上角坐标<br>
+                • width, height: 人脸区域宽高<br>
+                • eyeCount: 检测到的眼睛数量<br><br>
+                <strong>MotionInfo 运动信息：</strong><br>
+                • x, y: 运动区域左上角坐标<br>
+                • width, height: 运动区域宽高<br>
+                • area: 运动区域面积 (像素)<br><br>
+                <strong>QrCodeInfo 二维码信息：</strong><br>
+                • data: 二维码内容<br>
+                • x, y: 二维码位置<br>
+                • width, height: 二维码区域大小
+            </div>
+
+            <h3 class="section-title">WebSocket 实时推送</h3>
+            <div class="api-list">
+                <div class="api-item">
+                    <div class="api-header"><span
+                            style="padding:2px 8px;background:#9b59b6;color:white;border-radius:4px;font-size:11px;">WS</span><span
+                            class="path">ws://localhost:8081/detection</span></div>
+                    <div class="api-desc">WebSocket 实时推送检测结果 (端口 = HTTP端口 + 1)</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// 连接后自动推送 (每200ms):
+                        // {
+                        // "type": "detection",
+                        // "timestamp": "2026-03-02T09:00:00",
+                        // "data": {
+                        // "设备ID1": { "faceCount": 2, "faces": [...], "motionCount": 0, ... },
+                        // "设备ID2": { "faceCount": 0, "motionCount": 1, ... }
+                        // }
+                        // }
+                        //
+                        // JavaScript 示例:
+                        // const ws = new WebSocket('ws://localhost:8081/detection');
+                        // ws.onmessage = (e) => console.log(JSON.parse(e.data));</div>
+                </div>
+            </div>
+
+            <h3 class="section-title">响应格式说明</h3>
+            <div class="api-note" style="background: #f3e5f5; color: #7b1fa2;">
+                <strong>统一响应格式 (JSON)：</strong><br>
+                • 成功: { "status": "success", "data": {...}, "message": "..." }<br>
+                • 失败: { "status": "error", "message": "错误描述" }<br><br>
+                <strong>deviceIdBase64 编码方式 (URL安全)：</strong><br>
+                JavaScript:
+                <code>btoa(unescape(encodeURIComponent(deviceId))).replace(/\+/g, '-').replace(/\//g, '_')</code><br>
+                C#: <code>Convert.ToBase64String(...).Replace("+", "-").Replace("/", "_")</code>
+            </div>
+
+            <h3 class="section-title">参数传递说明</h3>
+            <div class="api-note" style="background: #e3f2fd; color: #1565c0;">
+                <strong>参数传递流程：</strong><br>
+                1. 前端界面/API请求 → 2. HttpServer.HandleStreamOptionsRequestAsync()<br>
+                3. CameraDeviceHandler.UpdateStreamOptions() → 4. _streamOptions[deviceId] = options<br>
+                5. CaptureLoop() 读取配置 → 6. ProcessFrame() 应用效果<br><br>
+                <strong>注意：</strong>配置会实时生效，无需重启摄像头！
+            </div>
+
+            <h3 class="section-title">使用示例</h3>
+            <div class="code-block">// JavaScript 示例：启用灰度 + 人脸检测
+                const deviceId = "USB\\VID_30C9&PID_0010&MI_00\\6&3999BE77&0&0000";
+                const deviceIdBase64 = btoa(unescape(encodeURIComponent(deviceId))).replace(/\+/g, '-').replace(/\//g,
+                '_');
+
+                // 获取当前配置
+                const getRes = await fetch(`/stream/options/${deviceIdBase64}`, {
+                headers: { 'Api-Key': 'default-api-key' }
+                });
+                const config = await getRes.json();
+
+                // 更新配置
+                await fetch(`/stream/options/${deviceIdBase64}`, {
+                method: 'POST',
+                headers: {
+                'Api-Key': 'default-api-key',
+                'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                grayscale: true,
+                faceDetection: true,
+                drawFps: true,
+                jpegQuality: 90
+                })
+                });</div>
+
+            <h3 class="section-title">流配置参数说明</h3>
+            <div class="api-note" style="background:#e8f5e9; color:#2e7d32; margin-bottom:10px;">
+                <strong>所有参数均为可选，默认值为 false 或合理默认值</strong>
+            </div>
+            <div class="code-block">{
+                // ========== 基础效果 (默认: false) ==========
+                "grayscale": false, // 灰度模式
+                "invert": false, // 反色
+                "sepia": false, // 复古效果
+                "emboss": false, // 浮雕效果
+
+                // ========== 滤镜效果 (默认: false) ==========
+                "blur": false, // 高斯模糊
+                "blurKernelSize": 5, // 模糊核大小 (奇数, 默认: 5)
+                "medianBlur": false, // 中值滤波
+                "medianKernelSize": 5, // 中值滤波核大小 (默认: 5)
+                "bilateralFilter": false, // 双边滤波
+                "bilateralD": 9, // 双边滤波D参数 (默认: 9)
+                "bilateralSigmaColor": 75, // 双边滤波σColor (默认: 75)
+                "bilateralSigmaSpace": 75, // 双边滤波σSpace (默认: 75)
+                "sharpen": false, // 锐化
+                "contrastEnhance": false, // 对比度增强
+                "contrastAlpha": 1.5, // 对比度Alpha (默认: 1.5)
+                "contrastBeta": 0, // 对比度Beta (默认: 0)
+                "histogramEqualize": false, // 直方图均衡化
+
+                // ========== 特效滤镜 (默认: false) ==========
+                "cartoonEffect": false, // 卡通效果
+                "sketchEffect": false, // 素描效果
+
+                // ========== 几何变换 (默认: false) ==========
+                "flip": false, // 翻转
+                "flipCode": 1, // 翻转方向: 1水平, 0垂直, -1对角 (默认: 1)
+                "rotate": false, // 旋转
+                "rotateAngle": 90, // 旋转角度 (默认: 90)
+                "resize": false, // 缩放
+                "resizeWidth": 640, // 缩放宽度 (默认: 640)
+                "resizeHeight": 480, // 缩放高度 (默认: 480)
+
+                // ========== 边缘检测 (默认: false) ==========
+                "edgeDetection": false, // 边缘检测
+                "edgeMethod": "canny", // 边缘检测方法: canny, sobel, laplacian (默认: canny)
+                "cannyThreshold1": 50, // Canny阈值1 (默认: 50)
+                "cannyThreshold2": 150, // Canny阈值2 (默认: 150)
+
+                // ========== 阈值处理 (默认: false) ==========
+                "threshold": false, // 阈值处理
+                "thresholdValue": 127, // 阈值 (默认: 127)
+                "thresholdType": "binary", // 阈值类型: binary, binary_inv, trunc, tozero, otsu (默认: binary)
+                "adaptiveThreshold": false, // 自适应阈值
+                "adaptiveBlockSize": 11, // 块大小 (默认: 11)
+                "adaptiveC": 2, // 常数C (默认: 2)
+
+                // ========== 形态学操作 (默认: false) ==========
+                "erode": false, // 腐蚀
+                "dilate": false, // 膨胀
+                "morphKernelSize": 3, // 形态学核大小 (默认: 3)
+
+                // ========== 特征检测 (默认: false) ==========
+                "contours": false, // 轮廓检测
+                "houghLines": false, // 霍夫直线检测
+                "cornerDetection": false, // 角点检测
+
+                // ========== 颜色过滤 (默认: false) ==========
+                "colorFilter": false, // HSV颜色过滤
+                "colorMinH": 0, // 最小H值 (默认: 0)
+                "colorMaxH": 180, // 最大H值 (默认: 180)
+                "colorMinS": 50, // 最小S值 (默认: 50)
+                "colorMaxS": 255, // 最大S值 (默认: 255)
+                "colorMinV": 50, // 最小V值 (默认: 50)
+                "colorMaxV": 255, // 最大V值 (默认: 255)
+
+                // ========== 智能检测 (默认: false) ==========
+                "faceDetection": false, // 人脸检测
+                "motionDetection": false, // 运动检测
+                "motionThreshold": 25, // 运动检测阈值 (默认: 25)
+                "qrCodeDetection": false, // 二维码检测
+
+                // ========== 叠加信息 (默认: false) ==========
+                "drawTimestamp": false, // 显示时间戳
+                "drawFps": false, // 显示FPS
+                "watermark": false, // 水印
+                "watermarkText": "OpenCV", // 水印文字 (默认: OpenCV)
+
+                // ========== 编码设置 ==========
+                "jpegQuality": 75 // JPEG质量 10-100 (默认: 75)
+                }</div>
+
+            <h3 class="section-title">系统接口</h3>
+            <div class="api-list">
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span
+                            class="path">/system/info?name={type}</span></div>
+                    <div class="api-desc">获取系统信息</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// 可用参数:
+                        | `computerName` | string | 计算机名称 | 本地计算机的网络名称，由系统设置中的计算机名决定 | "DESKTOP-ABC123" |
+                        | `userName` | string | 当前用户名 | 当前登录Windows系统的用户账户名称 | "Administrator" |
+                        | `osVersion` | string | 操作系统版本 | 完整的操作系统版本标识字符串，包含平台、主版本、次版本和构建号 | "Microsoft Windows NT
+                        10.0.19045.0" |
+                        | `processorCount` | int | CPU核心数 | 当前计算机的处理器核心数量（逻辑处理器数量，包含超线程） | 8 |
+                        | `systemDirectory` | string | 系统目录路径 | Windows系统目录的完整路径，通常为 system32 文件夹 |
+                        "C:\\Windows\\system32" |
+                        | `dotnetVersion` | string | .NET运行时版本 | 当前应用程序运行的.NET运行时版本号 | "6.0.26" |
+                        | `is64BitOperatingSystem` | bool | 是否64位操作系统 | 指示当前操作系统是否为64位架构，返回 true 或 false | true |
+                        | `systemUptime` | string | 系统运行时间 | 系统自上次启动以来的运行时长，格式为 "天.时:分:秒" | "01.12:34:56" |
+                        | `currentTime` | string | 当前时间 | 服务器当前的本地时间，格式为 "yyyy-MM-dd HH:mm:ss" | "2026-03-03 15:30:45" |
+                        | `localTimeZone` | string | 本地时区 | 系统设置的时区显示名称，包含时区偏移信息 | "中国标准时间" |
+                        | `memoryInfo` | object | 内存信息 | 包含系统总可用内存和当前堆内存使用情况的JSON对象 | `{"totalGB": 15.9, "heapGB": 2.1}`
+                        |
+                        | `processPath` | string | 进程路径 | 当前应用程序可执行文件的完整磁盘路径 | "C:\\Apps\\ThisDLL\\ThisDLL.exe" |
+                        | `currentProcessId` | int | 当前进程ID | 当前应用程序进程在系统中的唯一标识符（PID） | 12345 |
+                        | `Caption` | string | 操作系统描述 | 操作系统的完整名称和版本描述，通过WMI获取 | "Microsoft Windows 10 Pro" |
+                        | `BuildNumber` | string | 系统构建版本 | Windows系统的内部构建号，用于标识具体版本 | "19045" |
+                        | `OSArchitecture` | string | 操作系统架构 | 操作系统的硬件架构类型，如64位或32位 | "64-bit" |
+                        | `SerialNumber` | string | 系统序列号 | Windows操作系统的产品序列号（部分字符可能被隐藏） | "XXXXX-XXXXX-XXXXX-XXXXX" |
+                        | `Version` | string | 系统版本 | 操作系统的版本号，格式为 "主版本.次版本.构建号" | "10.0.19045" |
+                        | `InstallDate` | string | 系统安装日期 | 操作系统最初安装的日期时间，WMI格式时间字符串 | "20230101000000.000000+000" |
+                        | `Manufacturer` | string | 系统制造商 | 操作系统的开发商，通常为 Microsoft Corporation | "Microsoft Corporation"|
+                        | `BootDevice` | string | 启动设备 | 系统启动分区的设备路径标识符 | "\\Device\\HarddiskVolume1" |
+                        //
+                        // 多参数示例: /system/info?name=userName|osVersion|processorCount|memoryInfo
+                        //
+                        // 响应示例: {
+                        // "userName": "Admin",
+                        // "osVersion": "Microsoft Windows NT 10.0.19045.0",
+                        // "processorCount": 8,
+                        // "memoryInfo": { "totalGB": 15.9, "heapGB": 2.1 }
+                        // }
+                        //
+                        // 示例:
+                        // fetch('/system/info?name=userName|memoryInfo', { headers: { 'Api-Key': 'default-api-key' } })
+                        // .then(r => r.json())
+                        // .then(d => console.log(d));</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span
+                            class="path">/system/logs?count=100</span></div>
+                    <div class="api-desc">获取日志</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span
+                            class="path">/system/errors?count=100</span></div>
+                    <div class="api-desc">获取错误日志</div>
+                </div>
+            </div>
+
+            <div class="api-note">
+                <strong>注意：</strong>所有接口（除视频流外）需要在Header中添加: Api-Key: default-api-key<br>
+                deviceIdBase64 是设备ID的Base64编码
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentDeviceId = null;
+        let currentOptions = {};
+        let isStarting = false;
+        let isStopping = false;
+
+        function showTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+            event.target.classList.add('active');
+        }
+
+        async function loadDevices() {
+            try {
+                const res = await fetch('/devices', { headers: { 'Api-Key': 'default-api-key' } });
+                const data = await res.json();
+                const container = document.getElementById('deviceListContainer');
+                const select = document.getElementById('cameraSelect');
+                const optionsSelect = document.getElementById('optionsDeviceSelect');
+
+                if (!data.data || data.data.length === 0) {
+                    container.innerHTML = '<div class="loading">未找到设备</div>';
+                    return;
+                }
+
+                container.innerHTML = '';
+                select.innerHTML = '<option value="">选择设备...</option>';
+                optionsSelect.innerHTML = '<option value="">选择设备...</option>';
+
+                data.data.forEach(device => {
+                    const div = document.createElement('div');
+                    div.className = 'device-item';
+                    div.innerHTML = `
+                        <span class="device-name">${device.Name || device.DeviceID}</span>
+                        <div>
+                            <span class="device-status ${device.Status !== 'OK' ? 'error' : ''}">${device.Status}</span>
+                            ${device.ConnectionType === 'Camera' ? `<button class="btn btn-primary" onclick="quickStart('${device.DeviceID}')">预览</button>` : ''}
+                        </div>
+                    `;
+                    container.appendChild(div);
+
+                    if (device.ConnectionType === 'Camera' || device.Name?.includes('摄像头') || device.Name?.includes('Camera')) {
+                        const opt = document.createElement('option');
+                        opt.value = device.DeviceID;
+                        opt.textContent = device.Name || device.DeviceID;
+                        select.appendChild(opt);
+                        optionsSelect.appendChild(opt.cloneNode(true));
+                    }
+                });
+            } catch (e) {
+                document.getElementById('deviceListContainer').innerHTML = '<div class="loading">加载失败</div>';
+            }
+        }
+
+        async function quickStart(deviceId) {
+            showTab('stream');
+            document.getElementById('cameraSelect').value = deviceId;
+            await startCamera();
+        }
+
+        async function startCamera() {
+            if (isStarting) return;
+
+            const deviceId = document.getElementById('cameraSelect').value;
+            if (!deviceId) { alert('请选择设备'); return; }
+
+            isStarting = true;
+            const startBtn = document.getElementById('startBtn');
+            const stopBtn = document.getElementById('stopBtn');
+            startBtn.disabled = true;
+            startBtn.textContent = '启动中...';
+
+            try {
+                const res = await fetch('/device/start', {
+                    method: 'POST',
+                    headers: { 'Api-Key': 'default-api-key', 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ deviceId })
+                });
+                const data = await res.json();
+
+                if (data.status === 'success') {
+                    currentDeviceId = deviceId;
+                    const url = data.streamUrl;
+                    document.getElementById('streamUrl').textContent = url;
+                    const img = document.getElementById('liveStream');
+                    img.style.display = 'block';
+                    img.src = url;
+                    startDetectionPolling();
+                    startBtn.textContent = '已启动';
+                    stopBtn.disabled = false;
+                } else {
+                    alert('启动失败: ' + data.message);
+                    startBtn.disabled = false;
+                    startBtn.textContent = '启动';
+                }
+            } catch (e) {
+                alert('启动失败');
+                startBtn.disabled = false;
+                startBtn.textContent = '启动';
+            } finally {
+                isStarting = false;
+            }
+        }
+
+        async function stopCamera() {
+            if (isStopping || !currentDeviceId) return;
+
+            isStopping = true;
+            const startBtn = document.getElementById('startBtn');
+            const stopBtn = document.getElementById('stopBtn');
+            stopBtn.disabled = true;
+            stopBtn.textContent = '停止中...';
+
+            try {
+                await fetch('/device/stop', {
+                    method: 'POST',
+                    headers: { 'Api-Key': 'default-api-key', 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ deviceId: currentDeviceId })
+                });
+                document.getElementById('liveStream').src = '';
+                document.getElementById('liveStream').style.display = 'none';
+                document.getElementById('streamUrl').textContent = '-';
+                stopDetectionPolling();
+                currentDeviceId = null;
+                startBtn.disabled = false;
+                startBtn.textContent = '启动';
+                stopBtn.textContent = '停止';
+            } catch (e) {
+                stopBtn.disabled = false;
+                stopBtn.textContent = '停止';
+            } finally {
+                isStopping = false;
+            }
+        }
+
+        function getOptionsFromForm() {
+            return {
+                grayscale: document.getElementById('opt_grayscale').checked,
+                blur: document.getElementById('opt_blur').checked,
+                blurKernelSize: parseInt(document.getElementById('opt_blurKernelSize').value),
+                edgeDetection: document.getElementById('opt_edgeDetection').checked,
+                edgeMethod: document.getElementById('opt_edgeMethod').value,
+                cannyThreshold1: parseInt(document.getElementById('opt_cannyThreshold1').value),
+                cannyThreshold2: parseInt(document.getElementById('opt_cannyThreshold2').value),
+                faceDetection: document.getElementById('opt_faceDetection').checked,
+                motionDetection: document.getElementById('opt_motionDetection').checked,
+                motionThreshold: parseFloat(document.getElementById('opt_motionThreshold').value),
+                qrCodeDetection: document.getElementById('opt_qrCodeDetection').checked,
+                sharpen: document.getElementById('opt_sharpen').checked,
+                contrastEnhance: document.getElementById('opt_contrastEnhance').checked,
+                contrastAlpha: parseFloat(document.getElementById('opt_contrastAlpha').value),
+                contrastBeta: parseInt(document.getElementById('opt_contrastBeta').value),
+                flip: document.getElementById('opt_flip').checked,
+                flipCode: parseInt(document.getElementById('opt_flipCode').value),
+                rotate: document.getElementById('opt_rotate').checked,
+                rotateAngle: parseFloat(document.getElementById('opt_rotateAngle').value),
+                resize: document.getElementById('opt_resize').checked,
+                resizeWidth: parseInt(document.getElementById('opt_resizeWidth').value),
+                resizeHeight: parseInt(document.getElementById('opt_resizeHeight').value),
+                drawTimestamp: document.getElementById('opt_drawTimestamp').checked,
+                drawFps: document.getElementById('opt_drawFps').checked,
+                jpegQuality: parseInt(document.getElementById('opt_jpegQuality').value),
+                histogramEqualize: document.getElementById('opt_histogramEqualize').checked,
+                sepia: document.getElementById('opt_sepia').checked,
+                invert: document.getElementById('opt_invert').checked,
+                emboss: document.getElementById('opt_emboss').checked,
+                dilate: document.getElementById('opt_dilate').checked,
+                erode: document.getElementById('opt_erode').checked,
+                morphKernelSize: parseInt(document.getElementById('opt_morphKernelSize').value),
+                threshold: document.getElementById('opt_threshold').checked,
+                thresholdValue: parseInt(document.getElementById('opt_thresholdValue').value),
+                thresholdType: document.getElementById('opt_thresholdType').value,
+                contours: document.getElementById('opt_contours').checked,
+                houghLines: document.getElementById('opt_houghLines').checked,
+                cornerDetection: document.getElementById('opt_cornerDetection').checked,
+                medianBlur: document.getElementById('opt_medianBlur').checked,
+                medianKernelSize: parseInt(document.getElementById('opt_medianKernelSize').value),
+                bilateralFilter: document.getElementById('opt_bilateralFilter').checked,
+                bilateralD: parseInt(document.getElementById('opt_bilateralD').value),
+                bilateralSigmaColor: parseInt(document.getElementById('opt_bilateralSigmaColor').value),
+                bilateralSigmaSpace: parseInt(document.getElementById('opt_bilateralSigmaSpace').value),
+                adaptiveThreshold: document.getElementById('opt_adaptiveThreshold').checked,
+                adaptiveBlockSize: parseInt(document.getElementById('opt_adaptiveBlockSize').value),
+                adaptiveC: parseInt(document.getElementById('opt_adaptiveC').value),
+                colorFilter: document.getElementById('opt_colorFilter').checked,
+                colorMinH: parseInt(document.getElementById('opt_colorMinH').value),
+                colorMaxH: parseInt(document.getElementById('opt_colorMaxH').value),
+                colorMinS: parseInt(document.getElementById('opt_colorMinS').value),
+                colorMaxS: parseInt(document.getElementById('opt_colorMaxS').value),
+                colorMinV: parseInt(document.getElementById('opt_colorMinV').value),
+                colorMaxV: parseInt(document.getElementById('opt_colorMaxV').value),
+                cartoonEffect: document.getElementById('opt_cartoonEffect').checked,
+                sketchEffect: document.getElementById('opt_sketchEffect').checked,
+                watermark: document.getElementById('opt_watermark').checked,
+                watermarkText: document.getElementById('opt_watermarkText').value
+            };
+        }
+
+        function setOptionsToForm(options) {
+            document.getElementById('opt_grayscale').checked = options.grayscale || false;
+            document.getElementById('opt_blur').checked = options.blur || false;
+            document.getElementById('opt_blurKernelSize').value = options.blurKernelSize || 5;
+            document.getElementById('opt_edgeDetection').checked = options.edgeDetection || false;
+            document.getElementById('opt_edgeMethod').value = options.edgeMethod || 'canny';
+            document.getElementById('opt_cannyThreshold1').value = options.cannyThreshold1 || 50;
+            document.getElementById('opt_cannyThreshold2').value = options.cannyThreshold2 || 150;
+            document.getElementById('opt_faceDetection').checked = options.faceDetection || false;
+            document.getElementById('opt_motionDetection').checked = options.motionDetection || false;
+            document.getElementById('opt_motionThreshold').value = options.motionThreshold || 25;
+            document.getElementById('opt_qrCodeDetection').checked = options.qrCodeDetection || false;
+            document.getElementById('opt_sharpen').checked = options.sharpen || false;
+            document.getElementById('opt_contrastEnhance').checked = options.contrastEnhance || false;
+            document.getElementById('opt_contrastAlpha').value = options.contrastAlpha || 1.5;
+            document.getElementById('opt_contrastBeta').value = options.contrastBeta || 0;
+            document.getElementById('opt_flip').checked = options.flip || false;
+            document.getElementById('opt_flipCode').value = options.flipCode || 1;
+            document.getElementById('opt_rotate').checked = options.rotate || false;
+            document.getElementById('opt_rotateAngle').value = options.rotateAngle || 90;
+            document.getElementById('opt_resize').checked = options.resize || false;
+            document.getElementById('opt_resizeWidth').value = options.resizeWidth || 640;
+            document.getElementById('opt_resizeHeight').value = options.resizeHeight || 480;
+            document.getElementById('opt_drawTimestamp').checked = options.drawTimestamp || false;
+            document.getElementById('opt_drawFps').checked = options.drawFps || false;
+            document.getElementById('opt_jpegQuality').value = options.jpegQuality || 75;
+            document.getElementById('opt_histogramEqualize').checked = options.histogramEqualize || false;
+            document.getElementById('opt_sepia').checked = options.sepia || false;
+            document.getElementById('opt_invert').checked = options.invert || false;
+            document.getElementById('opt_emboss').checked = options.emboss || false;
+            document.getElementById('opt_dilate').checked = options.dilate || false;
+            document.getElementById('opt_erode').checked = options.erode || false;
+            document.getElementById('opt_morphKernelSize').value = options.morphKernelSize || 3;
+            document.getElementById('opt_threshold').checked = options.threshold || false;
+            document.getElementById('opt_thresholdValue').value = options.thresholdValue || 127;
+            document.getElementById('opt_thresholdType').value = options.thresholdType || 'binary';
+            document.getElementById('opt_contours').checked = options.contours || false;
+            document.getElementById('opt_houghLines').checked = options.houghLines || false;
+            document.getElementById('opt_cornerDetection').checked = options.cornerDetection || false;
+            document.getElementById('opt_medianBlur').checked = options.medianBlur || false;
+            document.getElementById('opt_medianKernelSize').value = options.medianKernelSize || 5;
+            document.getElementById('opt_bilateralFilter').checked = options.bilateralFilter || false;
+            document.getElementById('opt_bilateralD').value = options.bilateralD || 9;
+            document.getElementById('opt_bilateralSigmaColor').value = options.bilateralSigmaColor || 75;
+            document.getElementById('opt_bilateralSigmaSpace').value = options.bilateralSigmaSpace || 75;
+            document.getElementById('opt_adaptiveThreshold').checked = options.adaptiveThreshold || false;
+            document.getElementById('opt_adaptiveBlockSize').value = options.adaptiveBlockSize || 11;
+            document.getElementById('opt_adaptiveC').value = options.adaptiveC || 2;
+            document.getElementById('opt_colorFilter').checked = options.colorFilter || false;
+            document.getElementById('opt_colorMinH').value = options.colorMinH || 0;
+            document.getElementById('opt_colorMaxH').value = options.colorMaxH || 180;
+            document.getElementById('opt_colorMinS').value = options.colorMinS || 50;
+            document.getElementById('opt_colorMaxS').value = options.colorMaxS || 255;
+            document.getElementById('opt_colorMinV').value = options.colorMinV || 50;
+            document.getElementById('opt_colorMaxV').value = options.colorMaxV || 255;
+            document.getElementById('opt_cartoonEffect').checked = options.cartoonEffect || false;
+            document.getElementById('opt_sketchEffect').checked = options.sketchEffect || false;
+            document.getElementById('opt_watermark').checked = options.watermark || false;
+            document.getElementById('opt_watermarkText').value = options.watermarkText || 'OpenCV';
+        }
+
+        async function loadOptions() {
+            const deviceId = document.getElementById('optionsDeviceSelect').value;
+            if (!deviceId) { alert('请选择设备'); return; }
+
+            try {
+                const deviceIdBase64 = btoa(unescape(encodeURIComponent(deviceId))).replace(/\+/g, '-').replace(/\//g, '_');
+                const res = await fetch(`/stream/options/${deviceIdBase64}`, {
+                    headers: { 'Api-Key': 'default-api-key' }
+                });
+                const data = await res.json();
+
+                if (data.status === 'success') {
+                    currentOptions = data.data;
+                    setOptionsToForm(currentOptions);
+                    alert('配置加载成功');
+                } else {
+                    alert('加载失败: ' + data.message);
+                }
+            } catch (e) {
+                alert('加载失败: ' + e.message);
+            }
+        }
+
+        async function saveOptions() {
+            const deviceId = document.getElementById('optionsDeviceSelect').value;
+            if (!deviceId) { alert('请选择设备'); return; }
+
+            const options = getOptionsFromForm();
+
+            try {
+                const deviceIdBase64 = btoa(unescape(encodeURIComponent(deviceId))).replace(/\+/g, '-').replace(/\//g, '_');
+                const res = await fetch(`/stream/options/${deviceIdBase64}`, {
+                    method: 'POST',
+                    headers: {
+                        'Api-Key': 'default-api-key',
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(options)
+                });
+                const data = await res.json();
+
+                if (data.status === 'success') {
+                    currentOptions = options;
+                    alert('配置保存成功');
+                } else {
+                    alert('保存失败: ' + data.message);
+                }
+            } catch (e) {
+                alert('保存失败: ' + e.message);
+            }
+        }
+
+        function resetOptions() {
+            setOptionsToForm({});
+        }
+
+        let ws = null;
+        let detectionHistory = [];
+        let pollingTimer = null;
+        let usePolling = false;
+        const MAX_HISTORY = 50;
+        const POLLING_INTERVAL = 500;
+
+        function connectWebSocket() {
+            const wsPort = parseInt(window.location.port || '8080') + 1;
+            const wsUrl = `ws://localhost:${wsPort}/detection`;
+
+            try {
+                ws = new WebSocket(wsUrl);
+
+                ws.onopen = function () {
+                    document.getElementById('wsStatus').innerHTML = 'WebSocket: <span style="color:#27ae60;">已连接</span>';
+                    console.log('WebSocket connected');
+                    usePolling = false;
+                    stopPolling();
+                };
+
+                ws.onclose = function () {
+                    document.getElementById('wsStatus').innerHTML = 'WebSocket: <span style="color:#e74c3c;">已断开</span>';
+                    console.log('WebSocket disconnected');
+                    usePolling = true;
+                    startPolling();
+                    setTimeout(connectWebSocket, 3000);
+                };
+
+                ws.onerror = function (err) {
+                    document.getElementById('wsStatus').innerHTML = 'WebSocket: <span style="color:#e74c3c;">连接错误</span>';
+                    console.error('WebSocket error:', err);
+                    usePolling = true;
+                    startPolling();
+                };
+
+                ws.onmessage = function (event) {
+                    try {
+                        // 处理二进制数据（Blob）
+                        if (event.data instanceof Blob) {
+                            const reader = new FileReader();
+                            reader.onload = function () {
+                                const text = reader.result;
+                                if (text === 'ping' || text === 'pong') {
+                                    // 心跳消息，忽略
+                                    return;
+                                }
+                                try {
+                                    const msg = JSON.parse(text);
+                                    if (msg.type === 'detection') {
+                                        handleDetectionData(msg.data);
+                                    }
+                                } catch (e) {
+                                    console.error('Parse error:', e);
+                                }
+                            };
+                            reader.readAsText(event.data);
+                            return;
+                        }
+
+                        // 处理文本数据
+                        if (typeof event.data === 'string') {
+                            // 忽略心跳消息
+                            if (event.data === 'ping' || event.data === 'pong') {
+                                return;
+                            }
+                            const msg = JSON.parse(event.data);
+                            if (msg.type === 'detection') {
+                                handleDetectionData(msg.data);
+                            }
+                        }
+                    } catch (e) {
+                        console.error('Parse error:', e);
+                    }
+                };
+            } catch (e) {
+                console.error('WebSocket connect error:', e);
+                usePolling = true;
+                startPolling();
+                setTimeout(connectWebSocket, 3000);
+            }
+        }
+
+        function startPolling() {
+            if (pollingTimer) return;
+            pollingTimer = setInterval(fetchDetectionResults, POLLING_INTERVAL);
+        }
+
+        function stopPolling() {
+            if (pollingTimer) {
+                clearInterval(pollingTimer);
+                pollingTimer = null;
+            }
+        }
+
+        async function fetchDetectionResults() {
+            if (!currentDeviceId) return;
+
+            try {
+                const res = await fetch(`/stream/detection/${btoa(currentDeviceId).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`, {
+                    headers: { 'Api-Key': 'default-api-key' }
+                });
+                const data = await res.json();
+                if (data.status === 'success' && data.data) {
+                    handleDetectionData({ [currentDeviceId]: data.data });
+                }
+            } catch (e) {
+                console.error('Polling error:', e);
+            }
+        }
+
+        function handleDetectionData(data) {
+            if (!data) return;
+
+            if (currentDeviceId && data[currentDeviceId]) {
+                const result = data[currentDeviceId];
+
+                document.getElementById('faceCount').textContent = result.faceCount || 0;
+                document.getElementById('motionCount').textContent = result.motionCount || 0;
+                document.getElementById('qrCodeCount').textContent = result.qrCodeCount || 0;
+
+                if (result.faceCount > 0 || result.motionCount > 0 || result.qrCodeCount > 0) {
+                    const record = {
+                        time: new Date().toLocaleTimeString(),
+                        faceCount: result.faceCount || 0,
+                        motionCount: result.motionCount || 0,
+                        qrCodeCount: result.qrCodeCount || 0,
+                        faces: result.faces || [],
+                        motions: result.motions || [],
+                        qrCodes: result.qrCodes || []
+                    };
+
+                    detectionHistory.unshift(record);
+                    if (detectionHistory.length > MAX_HISTORY) {
+                        detectionHistory.pop();
+                    }
+
+                    updateHistoryDisplay();
+                }
+            } else {
+                document.getElementById('faceCount').textContent = '0';
+                document.getElementById('motionCount').textContent = '0';
+                document.getElementById('qrCodeCount').textContent = '0';
+            }
+        }
+
+        function updateHistoryDisplay() {
+            const container = document.getElementById('detectionHistory');
+            if (detectionHistory.length === 0) {
+                container.innerHTML = '<div style="color:#999; font-size:12px; text-align:center;">暂无检测记录</div>';
+                return;
+            }
+
+            let html = '';
+            detectionHistory.forEach((record, index) => {
+                const bgColor = index === 0 ? '#e8f5e9' : '#fff';
+                html += `<div style="padding:8px; margin-bottom:5px; background:${bgColor}; border-radius:4px; font-size:11px; border-left:3px solid ${record.faceCount > 0 ? '#e74c3c' : record.motionCount > 0 ? '#f39c12' : '#27ae60'};">`;
+                html += `<div style="display:flex; justify-content:space-between; margin-bottom:4px;">`;
+                html += `<span style="font-weight:bold;">${record.time}</span>`;
+                html += `<span>人脸:${record.faceCount} 运动:${record.motionCount} 二维码:${record.qrCodeCount}</span>`;
+                html += `</div>`;
+
+                if (record.faces.length > 0) {
+                    html += `<div style="color:#e74c3c;">人脸: ${record.faces.map(f => `(${f.x},${f.y}) ${f.width}x${f.height} 眼:${f.eyeCount}`).join(' | ')}</div>`;
+                }
+                if (record.motions.length > 0) {
+                    html += `<div style="color:#f39c12;">运动: ${record.motions.map(m => `(${m.x},${m.y}) 面积:${Math.round(m.area)}`).join(' | ')}</div>`;
+                }
+                if (record.qrCodes.length > 0) {
+                    html += `<div style="color:#27ae60;">二维码: ${record.qrCodes.map(q => q.data).join(' | ')}</div>`;
+                }
+
+                html += `</div>`;
+            });
+
+            container.innerHTML = html;
+        }
+
+        function startDetectionPolling() {
+            document.getElementById('detectionPanel').style.display = 'block';
+            if (usePolling) {
+                startPolling();
+            }
+        }
+
+        function stopDetectionPolling() {
+            document.getElementById('detectionPanel').style.display = 'none';
+            stopPolling();
+        }
+
+        connectWebSocket();
+        loadDevices();
+    </script>
+</body>
+
+</html>

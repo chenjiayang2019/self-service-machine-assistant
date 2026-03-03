@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Settings xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <HttpPort>8080</HttpPort>
+  <EnableCors>true</EnableCors>
+  <ApiKey>default-api-key</ApiKey>
+  <AutoStart>false</AutoStart>
+  <AutoOpenBrowser>false</AutoOpenBrowser>
+  <WindowWidth>700</WindowWidth>
+  <WindowHeight>579</WindowHeight>
+  <WindowX>610</WindowX>
+  <WindowY>250</WindowY>
+  <DeviceTypes>
+    <string>摄像头</string>
+  </DeviceTypes>
+  <IsKioskMode>false</IsKioskMode>
+  <KioskAddress>http://localhost:8080</KioskAddress>
+</Settings>

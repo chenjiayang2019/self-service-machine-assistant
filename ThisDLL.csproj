@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net6.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RootNamespace>ThisDLL</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>NU1701</NoWarn>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="6.0.0" />
+    <PackageReference Include="OpenCvSharp4" Version="4.9.0.20240103" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.9.0.20240103" />
+    <PackageReference Include="WebSocketSharp" Version="1.0.3-rc11" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2210.55" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="src\GlobalUsings.cs" />
+    <Compile Include="src\Core\Models\*.cs" />
+    <Compile Include="src\Core\Models\CV\*.cs" />
+    <Compile Include="src\Core\Services\*.cs" />
+    <Compile Include="src\Core\Exceptions\*.cs" />
+    <Compile Include="src\Infrastructure\Http\*.cs" />
+    <Compile Include="src\Infrastructure\Handlers\*.cs" />
+    <Compile Include="src\Infrastructure\CV\*.cs" />
+    <Compile Include="src\Infrastructure\CV\Interfaces\*.cs" />
+    <Compile Include="src\Infrastructure\CV\Base\*.cs" />
+    <Compile Include="src\Infrastructure\CV\Modules\*.cs" />
+    <Compile Include="src\Application\*.cs" />
+    <Compile Include="src\UI\Forms\*.cs" />
+    <Compile Include="src\UI\Components\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="config\decrypt-config.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="config\index.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <EmbeddedResource Include="resources\icon.ico" />
+  </ItemGroup>
+
+</Project>

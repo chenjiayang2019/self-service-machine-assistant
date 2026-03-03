@@ -1,0 +1,742 @@
+# 自助机助手 - 智能视频处理与设备管理平台
+
+## 目录
+
+- [项目说明](#项目说明)
+- [运行环境](#运行环境)
+- [打包部署](#打包部署)
+- [代码接口](#代码接口)
+- [配置说明](#配置说明)
+- [常见问题](#常见问题)
+
+---
+
+## 项目说明
+
+### 核心功能
+
+自助机助手是一款集成多种计算机视觉功能的 Windows 桌面应用程序，提供实时视频流处理、智能检测分析和设备管理能力。
+
+#### 主要特性
+
+| 功能模块 | 描述 |
+|---------|------|
+| **视频流处理** | 实时摄像头捕获、MJPEG 流推送、多种图像处理效果 |
+| **人脸检测与识别** | 基于 CascadeClassifier 的人脸检测，支持 FaceRecognizerSF 人脸识别 |
+| **运动检测** | 帧差法运动检测，支持阈值调节和区域标注 |
+| **二维码检测** | 实时二维码检测与内容解析 |
+| **目标跟踪** | 支持 CSRT/KCF 等多种跟踪算法 |
+| **图像拼接** | 多图像全景拼接功能 |
+| **深度学习目标检测** | 支持 YOLO/SSD 等 DNN 模型 |
+| **姿态估计** | 人体姿态关键点检测 |
+| **全屏访问** | 开机自动全屏打开指定网页，支持 WebView2 |
+
+#### 应用场景
+
+- 🏢 **企业考勤系统** - 人脸识别打卡、访客管理
+- 🏠 **智能家居监控** - 运动检测、异常告警
+- 🏭 **工业质检** - 产品缺陷检测、流水线监控
+- 🚗 **智能交通** - 车牌识别、车流量统计
+- 🏥 **医疗康复** - 姿态分析、康复训练辅助
+- 🖥️ **自助机/ kiosk 模式** - 开机自动全屏访问指定网页，适用于自助终端
+
+### 设计理念
+
+- **模块化架构** - CV 功能模块独立封装，可按需启用
+- **RESTful API** - 标准化 HTTP 接口，便于系统集成
+- **WebSocket 实时推送** - 检测结果实时下发，低延迟通信
+- **配置热更新** - 流配置参数实时生效，无需重启
+
+### 技术架构
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      Presentation Layer                      │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │  WinForms   │  │  Web UI     │  │  System Tray Icon   │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+├─────────────────────────────────────────────────────────────┤
+│                       Service Layer                          │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │ HttpServer  │  │WebSocketSvr │  │   DeviceManager     │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+├─────────────────────────────────────────────────────────────┤
+│                     Infrastructure Layer                     │
+│  ┌───────────────────────────────────────────────────────┐  │
+│  │              CV Module Manager                         │  │
+│  │  ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────────┐  │  │
+│  │  │  Face   │ │ Motion  │ │Tracking │ │ObjectDetect │  │  │
+│  │  │Recognize│ │Analysis │ │ Module  │ │   Module    │  │  │
+│  │  └─────────┘ └─────────┘ └─────────┘ └─────────────┘  │  │
+│  └───────────────────────────────────────────────────────┘  │
+├─────────────────────────────────────────────────────────────┤
+│                       Core Layer                             │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │   Logger    │  │   Models    │  │     Settings        │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 运行环境
+
+### 硬件配置要求
+
+| 配置项 | 最低要求 | 推荐配置 |
+|--------|---------|---------|
+| CPU | 双核 2.0GHz | 四核 3.0GHz+ |
+| 内存 | 4GB | 8GB+ |
+| 存储 | 500MB 可用空间 | 2GB+ (含模型文件) |
+| 显卡 | 集成显卡 | 独立显卡 (CUDA 加速) |
+| 摄像头 | USB 2.0 | USB 3.0 / 工业相机 |
+
+### 操作系统兼容性
+
+| 操作系统 | 版本 | 支持状态 |
+|---------|------|---------|
+| Windows 10 | 1809+ | ✅ 完全支持 |
+| Windows 11 | 所有版本 | ✅ 完全支持 |
+| Windows Server | 2019+ | ✅ 完全支持 |
+| Windows 7/8 | - | ❌ 不支持 |
+
+### 软件依赖
+
+#### 运行时依赖
+
+| 依赖项 | 版本 | 说明 |
+|--------|------|------|
+| .NET Runtime | 6.0.x | 应用程序运行时 |
+| Visual C++ Redistributable | 2015-2022 | OpenCV 原生库依赖 |
+
+#### NuGet 包依赖
+
+| 包名 | 版本 | 用途 |
+|------|------|------|
+| OpenCvSharp4 | 4.9.0.20240103 | 图像处理核心库 |
+| OpenCvSharp4.runtime.win | 4.9.0.20240103 | Windows 原生运行时 |
+| System.Management | 6.0.0 | WMI 设备查询 |
+| WebSocketSharp | 1.0.3-rc11 | WebSocket 服务器 |
+| Microsoft.Web.WebView2 | 1.0.2210.55 | 全屏浏览器控件 |
+
+### 环境变量配置
+
+应用程序无需配置环境变量，但可设置以下可选变量：
+
+```powershell
+# 设置日志级别 (可选)
+$env:THISDLL_LOG_LEVEL = "Debug"
+
+# 设置配置文件路径 (可选)
+$env:THISDLL_CONFIG_PATH = "D:\config\settings.xml"
+```
+
+---
+
+## 打包部署
+
+### 开发环境打包
+
+#### 前置条件
+
+1. 安装 [.NET 6 SDK](https://dotnet.microsoft.com/download/dotnet/6.0)
+2. 安装 Visual Studio 2022 或 VS Code
+
+#### 构建命令
+
+```powershell
+# 进入项目目录
+cd d:\@CODE\jishi\thisdll
+
+# 还原 NuGet 包
+dotnet restore ThisDLL.csproj
+
+# Debug 构建
+dotnet build ThisDLL.csproj -c Debug
+
+# Release 构建
+dotnet build ThisDLL.csproj -c Release
+```
+
+#### 一键构建运行
+
+```powershell
+# 使用提供的批处理脚本
+.\build_run.bat
+```
+
+该脚本会自动完成：
+1. 清理构建缓存
+2. 还原依赖包
+3. 编译项目
+4. 复制配置文件
+5. 启动应用程序
+
+### 生产环境打包
+
+#### 发布单文件版本
+
+```powershell
+# 发布为自包含单文件
+dotnet publish -c Release -r win-x64 --self-contained true `
+    -p:PublishSingleFile=true `
+    -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:PublishTrimmed=false `
+    -o ./publish
+```
+
+#### 发布框架依赖版本
+
+```powershell
+# 发布为框架依赖版本 (需要安装 .NET 6 Runtime)
+dotnet publish -c Release -r win-x64 --self-contained false `
+    -o ./publish-framework
+```
+
+#### 发布输出结构
+
+```
+publish/
+├── ThisDLL.exe              # 主程序
+├── ThisDLL.dll              # 程序集
+├── OpenCvSharp.dll          # OpenCV 包装库
+├── OpenCvSharpExtern.dll    # OpenCV 原生库
+├── opencv_videoio_ffmpeg490_64.dll  # FFmpeg 视频编解码
+├── websocket-sharp.dll      # WebSocket 库
+├── System.Management.dll    # WMI 管理库
+├── ThisDLL.runtimeconfig.json  # 运行时配置
+├── config/                  # 配置目录
+│   ├── index.html          # Web 界面
+│   └── decrypt-config.json # 解密配置
+└── logs/                    # 日志目录 (运行时创建)
+```
+
+### 部署方式
+
+#### 本地部署
+
+1. 将 `publish/` 目录复制到目标位置
+2. 双击 `ThisDLL.exe` 启动
+3. 浏览器访问 `http://localhost:8080`
+
+#### 服务器部署
+
+1. **创建 Windows 服务**
+
+```powershell
+# 使用 sc 命令创建服务
+sc create ThisDLL binPath= "D:\Apps\ThisDLL\ThisDLL.exe" start= auto
+
+# 启动服务
+sc start ThisDLL
+```
+
+2. **配置防火墙**
+
+```powershell
+# 开放 HTTP 端口
+netsh advfirewall firewall add rule name="ThisDLL HTTP" dir=in action=allow protocol=tcp localport=8080
+
+# 开放 WebSocket 端口
+netsh advfirewall firewall add rule name="ThisDLL WebSocket" dir=in action=allow protocol=tcp localport=8081
+```
+
+#### 容器化部署 (Docker)
+
+```dockerfile
+# Dockerfile
+FROM mcr.microsoft.com/dotnet/runtime:6.0-windowsservercore-ltsc2022
+WORKDIR /app
+COPY publish/ .
+EXPOSE 8080 8081
+ENTRYPOINT ["ThisDLL.exe"]
+```
+
+```powershell
+# 构建镜像
+docker build -t thisdll:latest .
+
+# 运行容器
+docker run -d --name thisdll-app `
+    -p 8080:8080 -p 8081:8081 `
+    --device /dev/video0 `
+    thisdll:latest
+```
+
+### 安装包制作
+
+使用 Inno Setup 创建安装程序：
+
+```powershell
+# 安装 Inno Setup 后执行
+iscc setup.iss
+```
+
+安装包将生成在 `installer/` 目录。
+
+---
+
+## 代码接口
+
+### 基础信息
+
+- **Base URL**: `http://localhost:8080`
+- **WebSocket URL**: `ws://localhost:8081`
+- **认证方式**: API Key (Header: `Api-Key: default-api-key`)
+- **内容类型**: `application/json`
+
+### 统一响应格式
+
+```json
+// 成功响应
+{
+    "status": "success",
+    "data": { ... },
+    "message": "操作成功"
+}
+
+// 错误响应
+{
+    "status": "error",
+    "message": "错误描述"
+}
+```
+
+### 设备管理接口
+
+#### 获取设备列表
+
+```http
+GET /devices
+Header: Api-Key: default-api-key
+```
+
+**响应示例**:
+```json
+{
+    "status": "success",
+    "data": [
+        {
+            "DeviceID": "USB\\VID_30C9&PID_0010&MI_00\\6&3999BE77&0&0000",
+            "Name": "USB Camera",
+            "Status": "OK",
+            "ConnectionType": "Camera"
+        }
+    ]
+}
+```
+
+#### 启动设备
+
+```http
+POST /device/start
+Header: Api-Key: default-api-key
+Content-Type: application/json
+
+{
+    "deviceId": "USB\\VID_30C9&PID_0010&MI_00\\6&3999BE77&0&0000"
+}
+```
+
+**响应示例**:
+```json
+{
+    "status": "success",
+    "deviceId": "USB\\VID_30C9&PID_0010...",
+    "deviceType": "Camera",
+    "streamUrl": "http://localhost:8080/stream/VVNCXFZJRF8zMEM..."
+}
+```
+
+#### 停止设备
+
+```http
+POST /device/stop
+Header: Api-Key: default-api-key
+Content-Type: application/json
+
+{
+    "deviceId": "USB\\VID_30C9&PID_0010..."
+}
+```
+
+### 视频流接口
+
+#### 获取视频流
+
+```http
+GET /stream/{deviceIdBase64}
+```
+
+- **说明**: 返回 MJPEG 格式视频流，可直接用于 `<img>` 标签
+- **deviceIdBase64**: 设备ID的 Base64 URL安全编码
+
+**HTML 示例**:
+```html
+<img src="http://localhost:8080/stream/VVNCXFZJRF8zMEM..." />
+```
+
+### 流配置接口
+
+#### 获取流配置
+
+```http
+GET /stream/options/{deviceIdBase64}
+Header: Api-Key: default-api-key
+```
+
+#### 更新流配置
+
+```http
+POST /stream/options/{deviceIdBase64}
+Header: Api-Key: default-api-key
+Content-Type: application/json
+
+{
+    "grayscale": true,
+    "faceDetection": true,
+    "drawFps": true,
+    "jpegQuality": 90
+}
+```
+
+**配置参数说明**:
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| grayscale | boolean | false | 灰度模式 |
+| blur | boolean | false | 高斯模糊 |
+| blurKernelSize | int | 5 | 模糊核大小 |
+| edgeDetection | boolean | false | 边缘检测 |
+| edgeMethod | string | "canny" | 边缘检测方法 (canny/sobel/laplacian) |
+| faceDetection | boolean | false | 人脸检测 |
+| motionDetection | boolean | false | 运动检测 |
+| motionThreshold | double | 25 | 运动检测阈值 |
+| qrCodeDetection | boolean | false | 二维码检测 |
+| sharpen | boolean | false | 锐化 |
+| contrastEnhance | boolean | false | 对比度增强 |
+| flip | boolean | false | 翻转 |
+| flipCode | int | 1 | 翻转方向 (1水平/0垂直/-1对角) |
+| rotate | boolean | false | 旋转 |
+| rotateAngle | double | 90 | 旋转角度 |
+| resize | boolean | false | 缩放 |
+| resizeWidth | int | 640 | 缩放宽度 |
+| resizeHeight | int | 480 | 缩放高度 |
+| drawTimestamp | boolean | false | 显示时间戳 |
+| drawFps | boolean | false | 显示FPS |
+| jpegQuality | int | 75 | JPEG质量 (10-100) |
+| histogramEqualize | boolean | false | 直方图均衡化 |
+| sepia | boolean | false | 复古效果 |
+| invert | boolean | false | 反色 |
+| emboss | boolean | false | 浮雕效果 |
+| dilate | boolean | false | 膨胀 |
+| erode | boolean | false | 腐蚀 |
+| threshold | boolean | false | 阈值处理 |
+| contours | boolean | false | 轮廓检测 |
+| houghLines | boolean | false | 霍夫直线检测 |
+| cornerDetection | boolean | false | 角点检测 |
+| medianBlur | boolean | false | 中值滤波 |
+| bilateralFilter | boolean | false | 双边滤波 |
+| adaptiveThreshold | boolean | false | 自适应阈值 |
+| colorFilter | boolean | false | HSV颜色过滤 |
+| cartoonEffect | boolean | false | 卡通效果 |
+| sketchEffect | boolean | false | 素描效果 |
+| watermark | boolean | false | 水印 |
+| watermarkText | string | "OpenCV" | 水印文字 |
+
+### 检测结果接口
+
+#### 获取单个设备检测结果
+
+```http
+GET /stream/detection/{deviceIdBase64}
+Header: Api-Key: default-api-key
+```
+
+**响应示例**:
+```json
+{
+    "status": "success",
+    "data": {
+        "timestamp": "2026-03-02T09:00:00",
+        "faceCount": 2,
+        "faces": [
+            { "x": 100, "y": 150, "width": 80, "height": 100, "eyeCount": 2 }
+        ],
+        "motionCount": 1,
+        "motions": [
+            { "x": 200, "y": 300, "width": 150, "height": 200, "area": 15000 }
+        ],
+        "qrCodeCount": 0,
+        "qrCodes": []
+    }
+}
+```
+
+#### 获取所有设备检测结果
+
+```http
+GET /stream/detection
+Header: Api-Key: default-api-key
+```
+
+### WebSocket 实时推送
+
+#### 连接地址
+
+```
+ws://localhost:8081/detection
+```
+
+#### 消息格式
+
+```json
+{
+    "type": "detection",
+    "timestamp": "2026-03-02T09:00:00",
+    "data": {
+        "设备ID1": { "faceCount": 2, "faces": [...], "motionCount": 0 },
+        "设备ID2": { "faceCount": 0, "motionCount": 1, "motions": [...] }
+    }
+}
+```
+
+#### JavaScript 示例
+
+```javascript
+const ws = new WebSocket('ws://localhost:8081/detection');
+ws.onopen = () => console.log('WebSocket connected');
+ws.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    console.log('Detection result:', data);
+};
+ws.onerror = (e) => console.error('WebSocket error:', e);
+```
+
+### 系统信息接口
+
+#### 获取系统信息
+
+```http
+GET /system/info?name={type}
+Header: Api-Key: default-api-key
+```
+
+**可用参数**:
+
+| 参数名 | 类型 | 描述 | 详细说明 | 示例值 |
+|-------|------|------|---------|-------|
+| `computerName` | string | 计算机名称 | 本地计算机的网络名称，由系统设置中的计算机名决定 | "DESKTOP-ABC123" |
+| `userName` | string | 当前用户名 | 当前登录Windows系统的用户账户名称 | "Administrator" |
+| `osVersion` | string | 操作系统版本 | 完整的操作系统版本标识字符串，包含平台、主版本、次版本和构建号 | "Microsoft Windows NT 10.0.19045.0" |
+| `processorCount` | int | CPU核心数 | 当前计算机的处理器核心数量（逻辑处理器数量，包含超线程） | 8 |
+| `systemDirectory` | string | 系统目录路径 | Windows系统目录的完整路径，通常为 system32 文件夹 | "C:\\Windows\\system32" |
+| `dotnetVersion` | string | .NET运行时版本 | 当前应用程序运行的.NET运行时版本号 | "6.0.26" |
+| `is64BitOperatingSystem` | bool | 是否64位操作系统 | 指示当前操作系统是否为64位架构，返回 true 或 false | true |
+| `systemUptime` | string | 系统运行时间 | 系统自上次启动以来的运行时长，格式为 "天.时:分:秒" | "01.12:34:56" |
+| `currentTime` | string | 当前时间 | 服务器当前的本地时间，格式为 "yyyy-MM-dd HH:mm:ss" | "2026-03-03 15:30:45" |
+| `localTimeZone` | string | 本地时区 | 系统设置的时区显示名称，包含时区偏移信息 | "中国标准时间" |
+| `memoryInfo` | object | 内存信息 | 包含系统总可用内存和当前堆内存使用情况的JSON对象 | `{"totalGB": 15.9, "heapGB": 2.1}` |
+| `processPath` | string | 进程路径 | 当前应用程序可执行文件的完整磁盘路径 | "C:\\Apps\\ThisDLL\\ThisDLL.exe" |
+| `currentProcessId` | int | 当前进程ID | 当前应用程序进程在系统中的唯一标识符（PID） | 12345 |
+| `Caption` | string | 操作系统描述 | 操作系统的完整名称和版本描述，通过WMI获取 | "Microsoft Windows 10 Pro" |
+| `BuildNumber` | string | 系统构建版本 | Windows系统的内部构建号，用于标识具体版本 | "19045" |
+| `OSArchitecture` | string | 操作系统架构 | 操作系统的硬件架构类型，如64位或32位 | "64-bit" |
+| `SerialNumber` | string | 系统序列号 | Windows操作系统的产品序列号（部分字符可能被隐藏） | "XXXXX-XXXXX-XXXXX-XXXXX" |
+| `Version` | string | 系统版本 | 操作系统的版本号，格式为 "主版本.次版本.构建号" | "10.0.19045" |
+| `InstallDate` | string | 系统安装日期 | 操作系统最初安装的日期时间，WMI格式时间字符串 | "20230101000000.000000+000" |
+| `Manufacturer` | string | 系统制造商 | 操作系统的开发商，通常为 Microsoft Corporation | "Microsoft Corporation" |
+| `BootDevice` | string | 启动设备 | 系统启动分区的设备路径标识符 | "\\Device\\HarddiskVolume1" |
+
+**参数分类说明**：
+
+- **基础信息**：`computerName`, `userName`, `currentTime`, `localTimeZone` - 基本的系统和用户信息
+- **环境信息**：`osVersion`, `dotnetVersion`, `systemDirectory`, `is64BitOperatingSystem` - 运行环境相关
+- **硬件信息**：`processorCount`, `memoryInfo` - CPU和内存配置
+- **进程信息**：`processPath`, `currentProcessId` - 当前应用程序信息
+- **系统状态**：`systemUptime` - 系统运行状态
+- **WMI系统信息**：`Caption`, `BuildNumber`, `OSArchitecture`, `SerialNumber`, `Version`, `InstallDate`, `Manufacturer`, `BootDevice` - 通过Windows WMI接口获取的详细系统信息
+
+**多参数查询**:
+```
+GET /system/info?name=userName|osVersion|processorCount|memoryInfo
+```
+
+**响应示例**:
+```json
+{
+  "userName": "Admin",
+  "osVersion": "Microsoft Windows NT 10.0.19045.0",
+  "processorCount": 8,
+  "memoryInfo": {
+    "totalGB": 15.9,
+    "heapGB": 2.1
+  }
+}
+```
+
+#### 获取日志
+
+```http
+GET /system/logs?count=100
+Header: Api-Key: default-api-key
+```
+
+#### 获取错误日志
+
+```http
+GET /system/errors?count=100
+Header: Api-Key: default-api-key
+```
+
+### 错误码说明
+
+| HTTP状态码 | 说明 |
+|-----------|------|
+| 200 | 请求成功 |
+| 400 | 请求参数错误 |
+| 401 | API Key 无效 |
+| 404 | 资源不存在 |
+| 500 | 服务器内部错误 |
+
+---
+
+## 配置说明
+
+### 配置文件 (settings.xml)
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<Settings>
+    <!-- HTTP服务端口 -->
+    <HttpPort>8080</HttpPort>
+    
+    <!-- 是否启用CORS -->
+    <EnableCors>true</EnableCors>
+    
+    <!-- API密钥 -->
+    <ApiKey>default-api-key</ApiKey>
+    
+    <!-- 是否开机自启动 -->
+    <AutoStart>false</AutoStart>
+    
+    <!-- 是否自动打开浏览器 -->
+    <AutoOpenBrowser>false</AutoOpenBrowser>
+    
+    <!-- 是否开机自动全屏访问 -->
+    <IsKioskMode>false</IsKioskMode>
+    
+    <!-- 全屏访问地址 -->
+    <KioskAddress></KioskAddress>
+    
+    <!-- 窗口尺寸 -->
+    <WindowWidth>700</WindowWidth>
+    <WindowHeight>579</WindowHeight>
+    
+    <!-- 要显示的设备类型 -->
+    <DeviceTypes>
+        <string>摄像头</string>
+        <string>指纹识别器</string>
+    </DeviceTypes>
+</Settings>
+```
+
+### deviceIdBase64 编码方式
+
+设备ID需要进行URL安全的Base64编码：
+
+**JavaScript**:
+```javascript
+const deviceIdBase64 = btoa(unescape(encodeURIComponent(deviceId)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+```
+
+**C#**:
+```csharp
+var base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(deviceId))
+    .Replace("+", "-")
+    .Replace("/", "_");
+```
+
+---
+
+## 常见问题
+
+### Q: 摄像头启动失败？
+
+**A**: 检查以下几点：
+1. 确认摄像头已正确连接
+2. 检查摄像头是否被其他程序占用
+3. 尝试更换 USB 端口
+4. 查看日志文件获取详细错误信息
+
+### Q: 视频流画面卡顿？
+
+**A**: 优化建议：
+1. 降低分辨率 (`resizeWidth`/`resizeHeight`)
+2. 降低 JPEG 质量 (`jpegQuality`)
+3. 减少启用的图像处理效果
+4. 检查 CPU 占用率
+
+### Q: WebSocket 连接失败？
+
+**A**: 检查以下几点：
+1. 确认 HTTP 服务已启动
+2. WebSocket 端口 = HTTP端口 + 1
+3. 检查防火墙设置
+4. 确认浏览器支持 WebSocket
+
+### Q: 全屏访问功能如何使用？
+
+**A**: 配置步骤：
+1. 打开设置窗口
+2. 勾选"开机自动全屏访问"
+3. 填写"全屏地址"（如 `http://192.168.1.100:8080`）
+4. 保存设置
+5. 重启程序即可自动全屏打开指定网页
+
+手动打开：点击主界面的"全屏访问"按钮
+
+### Q: 全屏访问需要安装什么？
+
+**A**: 需要安装 WebView2 运行时：
+- 下载地址：https://developer.microsoft.com/microsoft-edge/webview2/
+- 选择 "Evergreen Standalone Installer" 进行安装
+
+### Q: 如何退出全屏模式？
+
+**A**: 全屏模式下：
+- 按 `ESC` 键退出
+- 或双击鼠标退出
+
+### Q: 人脸检测不准确？
+
+**A**: 优化建议：
+1. 确保光线充足
+2. 调整摄像头角度，使人脸正对镜头
+3. 提高视频分辨率
+4. 检查人脸是否被遮挡
+
+### Q: 如何修改默认端口？
+
+**A**: 编辑 `settings.xml` 文件中的 `HttpPort` 值，重启应用生效。
+
+### Q: 日志文件在哪里？
+
+**A**: 日志文件位于应用程序目录下的 `logs/` 文件夹中，按日期命名。
+
+---
+
+## 许可证
+
+MIT License
+
+## 更新日志
+
+### v1.0.0 (2026-03-02)
+- 初始版本发布
+- 支持基础视频流处理
+- 集成人脸检测、运动检测、二维码检测
+- 添加 CV 模块框架
+- 实现 WebSocket 实时推送

@@ -1,0 +1,10 @@
+global using System;
+global using System.Collections.Generic;
+global using System.IO;
+global using System.Linq;
+global using System.Threading.Tasks;
+global using System.Xml.Serialization;
+global using System.Text.Json;
+global using OpenCvSharp;
+global using OpenCvSharp.Dnn;
+global using Application = System.Windows.Forms.Application;
