@@ -4,16 +4,25 @@
   <EnableCors>true</EnableCors>
   <ApiKey>default-api-key</ApiKey>
   <AutoStart>false</AutoStart>
-  <AutoOpenBrowser>false</AutoOpenBrowser>
+  <AutoOpenBrowser>true</AutoOpenBrowser>
   <WindowWidth>700</WindowWidth>
   <WindowHeight>579</WindowHeight>
   <WindowX>1090</WindowX>
   <WindowY>610</WindowY>
   <DeviceTypes>
     <string>摄像头</string>
+    <string>麦克风</string>
+    <string>指纹识别器</string>
+    <string>USB</string>
+    <string>音频</string>
+    <string>视频</string>
+    <string>图像</string>
+    <string>媒体</string>
+    <string>便携设备</string>
+    <string>存储</string>
   </DeviceTypes>
   <IsKioskMode>false</IsKioskMode>
-  <KioskAddress>http://localhost:8080</KioskAddress>
+  <KioskAddress />
   <CameraEngine>Plugin</CameraEngine>
   <ServerConfig>
     <IntranetUrl />

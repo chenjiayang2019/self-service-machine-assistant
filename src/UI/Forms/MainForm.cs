@@ -18,6 +18,7 @@ namespace ThisDLL.UI.Forms
         public TrayIconManager TrayIconManager { get; }
 
         private readonly ExitGuard _exitGuard;
+        private WebViewForm _settingsWebViewForm;
 
         private RichTextBox logTextBox;
         private System.Windows.Forms.Timer logRefreshTimer;
@@ -468,9 +469,21 @@ namespace ThisDLL.UI.Forms
         {
             try
             {
+                // 已有设置弹窗时直接显示并激活，避免重复打开
+                if (_settingsWebViewForm != null && !_settingsWebViewForm.IsDisposed)
+                {
+                    if (_settingsWebViewForm.WindowState == FormWindowState.Minimized)
+                    {
+                        _settingsWebViewForm.WindowState = FormWindowState.Normal;
+                    }
+                    _settingsWebViewForm.Show();
+                    _settingsWebViewForm.Activate();
+                    return;
+                }
+
                 var url = $"http://localhost:{Settings.HttpPort}/?tab=settings";
-                var form = new WebViewForm("设置", url, Logger);
-                form.Show();
+                _settingsWebViewForm = new WebViewForm("设置", url, Logger);
+                _settingsWebViewForm.Show();
                 Logger.Info($"Opened settings via WebView: {url}");
             }
             catch (Exception ex)

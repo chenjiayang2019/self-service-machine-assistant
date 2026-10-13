@@ -7,6 +7,10 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <NoWarn>NU1701;CA1416</NoWarn>
+    <!-- 直接输出到插件部署目录（manifest.json 同级），构建即部署 -->
+    <OutputPath>..\..\..\plugins\cameras\uvc.dshow\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
   </PropertyGroup>
 
   <ItemGroup>

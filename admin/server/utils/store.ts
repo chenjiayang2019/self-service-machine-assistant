@@ -292,18 +292,62 @@ export function listTasksWithStats() {
 
 // ---------- 版本匹配 ----------
 
+const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
+
+type ParsedSemver = {
+  major: number
+  minor: number
+  patch: number
+  prerelease: string[]
+}
+
+function parseSemver(value: string): ParsedSemver | null {
+  const match = SEMVER_PATTERN.exec(String(value ?? '').trim())
+  if (!match) return null
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ? match[4].split('.') : []
+  }
+}
+
+export function isValidSemver(value: string): boolean {
+  return parseSemver(value) !== null
+}
+
 export function compareSemver(a: string, b: string): number {
-  const pa = String(a ?? '').split(/[.-]/).map(n => parseInt(n, 10) || 0)
-  const pb = String(b ?? '').split(/[.-]/).map(n => parseInt(n, 10) || 0)
-  for (let i = 0; i < 3; i++) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0)
+  const pa = parseSemver(a)
+  const pb = parseSemver(b)
+  if (!pa || !pb) return Number.NaN
+
+  for (const key of ['major', 'minor', 'patch'] as const) {
+    const diff = pa[key] - pb[key]
     if (diff !== 0) return diff
+  }
+
+  // 正式版高于同版本预发布版；预发布标识按 SemVer 规则逐段比较。
+  if (pa.prerelease.length === 0 || pb.prerelease.length === 0) {
+    return pa.prerelease.length === pb.prerelease.length ? 0 : pa.prerelease.length === 0 ? 1 : -1
+  }
+  for (let i = 0; i < Math.max(pa.prerelease.length, pb.prerelease.length); i++) {
+    if (i >= pa.prerelease.length) return -1
+    if (i >= pb.prerelease.length) return 1
+    const left = pa.prerelease[i]
+    const right = pb.prerelease[i]
+    if (left === right) continue
+    const leftNumeric = /^\d+$/.test(left)
+    const rightNumeric = /^\d+$/.test(right)
+    if (leftNumeric && rightNumeric) return Number(left) - Number(right)
+    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1
+    return left < right ? -1 : 1
   }
   return 0
 }
 
 export function semverLess(a: string, b: string): boolean {
-  return compareSemver(a, b) < 0
+  const compared = compareSemver(a, b)
+  return Number.isFinite(compared) && compared < 0
 }
 
 /** 查找某终端可升级的任务（范围 + 最低版本 + 有更新），取版本最高者 */
@@ -315,22 +359,36 @@ export function findUpgradeForDevice(
   const tasks = db.prepare(
     "SELECT * FROM upgrade_tasks WHERE status = 'active' ORDER BY created_at DESC"
   ).all() as any[]
+  const now = Date.now()
+  const candidates: UpgradeTask[] = []
 
   for (const r of tasks) {
     const task = rowToTask(r)
     // 范围匹配
     if (task.scope.type === 'deviceIds' && !task.scope.deviceIds?.includes(deviceId)) continue
     if (task.scope.type === 'groups' && !(deviceRow?.group_name && task.scope.groups?.includes(deviceRow.group_name))) continue
-    // 最低版本约束：设备当前版本低于要求 → 不下发
-    if (task.scope.minCurrentVersion && semverLess(deviceRow?.app_version ?? '0.0.0', task.scope.minCurrentVersion)) continue
-    // 必须真有更新
-    if (!semverLess(currentVersion, task.version)) continue
-    return {
-      id: task.id, version: task.version, packageUrl: task.packageUrl,
-      sha256: task.sha256, size: task.size, window: task.window, forceUpgrade: task.forceUpgrade
+    // 最低版本约束：以终端本次请求携带的版本为准，避免使用过期上报值
+    if (task.scope.minCurrentVersion && !isValidSemver(task.scope.minCurrentVersion)) continue
+    if (task.scope.minCurrentVersion && semverLess(currentVersion, task.scope.minCurrentVersion)) continue
+    // 时间窗约束：强更任务按契约允许忽略时间窗
+    if (!task.forceUpgrade) {
+      const start = task.window?.start ? Date.parse(task.window.start) : Number.NEGATIVE_INFINITY
+      const end = task.window?.end ? Date.parse(task.window.end) : Number.POSITIVE_INFINITY
+      if (!Number.isFinite(start) && task.window?.start) continue
+      if (!Number.isFinite(end) && task.window?.end) continue
+      if (now < start || now > end) continue
     }
+    // 必须真有更新，且任务版本必须有效
+    if (!isValidSemver(task.version) || !semverLess(currentVersion, task.version)) continue
+    candidates.push(task)
   }
-  return null
+
+  const task = candidates.sort((a, b) => compareSemver(b.version, a.version))[0]
+  if (!task) return null
+  return {
+    id: task.id, version: task.version, packageUrl: task.packageUrl,
+    sha256: task.sha256, size: task.size, window: task.window, forceUpgrade: task.forceUpgrade
+  }
 }
 
 // ---------- 升级结果上报 ----------

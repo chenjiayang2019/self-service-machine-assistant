@@ -27,3 +27,16 @@ admin/dist/
 
 # Terminal runtime logs (repo-root runs)
 logs/
+
+# Camera plugin build/deployment outputs (plugin projects output beside manifest)
+plugins/cameras/*/*.dll
+plugins/cameras/*/*.pdb
+plugins/cameras/*/*.deps.json
+plugins/cameras/*/*.runtimeconfig.json
+plugins/cameras/*/obj/
+plugins/cameras/*/bin/
+# WorkBuddy project-local metadata
+.workbuddy/
+
+# Temporary verification artifacts
+.tmpcheck/

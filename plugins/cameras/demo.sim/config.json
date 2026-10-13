@@ -1,0 +1,7 @@
+{
+  "pattern": "gradient",
+  "width": 640,
+  "height": 480,
+  "accentBgr": [255, 140, 80],
+  "showTimestamp": true
+}

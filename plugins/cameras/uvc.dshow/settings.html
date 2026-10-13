@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>UVC 摄像头设置</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+            color: #1b1b1b;
+            background: #fff;
+            padding: 4px 2px 20px;
+            font-size: 13px;
+        }
+
+        .toolbar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 14px;
+        }
+
+        .device-name { font-weight: 600; }
+
+        .btn {
+            padding: 7px 16px;
+            border: 1px solid #d0d0d0;
+            border-radius: 6px;
+            font-size: 13px;
+            font-family: inherit;
+            cursor: pointer;
+            background: #fff;
+            color: #1b1b1b;
+        }
+
+        .btn:hover { background: #f5f5f5; }
+        .btn-primary { background: #0067c0; border-color: #0067c0; color: #fff; }
+        .btn-primary:hover { background: #005ba1; }
+        .btn-success { background: #0f7b0f; border-color: #0f7b0f; color: #fff; }
+        .btn-danger { background: #fff; border-color: #d13438; color: #d13438; }
+        .btn-danger:hover { background: #fdf3f4; }
+
+        .status { font-size: 12px; color: #767676; }
+
+        .options-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 15px;
+            margin-top: 4px;
+        }
+
+        .option-group {
+            border: 1px solid #e6e6e6;
+            border-radius: 10px;
+            padding: 12px;
+            background: #fff;
+        }
+
+        .option-group h4 {
+            margin-bottom: 10px;
+            color: #1b1b1b;
+            font-size: 14px;
+            border-bottom: 1px solid #f0f0f0;
+            padding-bottom: 8px;
+        }
+
+        .option-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .option-item label {
+            flex: 1;
+            font-size: 13px;
+            color: #444;
+        }
+
+        .option-item input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
+            margin-right: 8px;
+            flex-shrink: 0;
+        }
+
+        .option-item input[type="number"],
+        .option-item select,
+        .option-item input[type="text"] {
+            width: 100px;
+            padding: 4px 8px;
+            font-size: 12px;
+            border: 1px solid #d0d0d0;
+            border-radius: 6px;
+            font-family: inherit;
+        }
+
+        .option-item select { width: 120px; }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <span class="device-name" id="deviceName">-</span>
+        <span class="muted" style="color:#999; font-size:12px;">UVC 摄像头插件设置页 · 参数实时生效，无需重启</span>
+        <button class="btn btn-primary" onclick="loadOptions()">加载配置</button>
+        <button class="btn btn-success" onclick="saveOptions()">保存配置</button>
+        <button class="btn btn-danger" onclick="resetOptions()">重置</button>
+        <span class="status" id="statusText"></span>
+    </div>
+
+    <div class="options-grid" id="optionsContainer">
+        <div class="option-group">
+            <h4>🎨 基础效果</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_grayscale"> 灰度</label></div>
+            <div class="option-item"><label><input type="checkbox" id="opt_invert"> 反色</label></div>
+            <div class="option-item"><label><input type="checkbox" id="opt_sepia"> 复古</label></div>
+            <div class="option-item"><label><input type="checkbox" id="opt_emboss"> 浮雕</label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>🔍 滤镜效果</h4>
+            <div class="option-item">
+                <label><input type="checkbox" id="opt_blur"> 模糊</label>
+                <input type="number" id="opt_blurKernelSize" value="5" min="3" max="15" title="核大小">
+            </div>
+            <div class="option-item"><label><input type="checkbox" id="opt_sharpen"> 锐化</label></div>
+            <div class="option-item"><label><input type="checkbox" id="opt_contrastEnhance"> 对比度增强</label></div>
+            <div class="option-item"><label>Alpha: <input type="number" id="opt_contrastAlpha" value="1.5" step="0.1" min="0.1" max="3"></label></div>
+            <div class="option-item"><label>Beta: <input type="number" id="opt_contrastBeta" value="0" min="-100" max="100"></label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>📐 几何变换</h4>
+            <div class="option-item">
+                <label><input type="checkbox" id="opt_flip"> 翻转</label>
+                <select id="opt_flipCode">
+                    <option value="1">水平</option>
+                    <option value="0">垂直</option>
+                    <option value="-1">对角</option>
+                </select>
+            </div>
+            <div class="option-item">
+                <label><input type="checkbox" id="opt_rotate"> 旋转</label>
+                <input type="number" id="opt_rotateAngle" value="90" min="0" max="360" title="角度">
+            </div>
+            <div class="option-item"><label><input type="checkbox" id="opt_resize"> 缩放</label></div>
+            <div class="option-item"><label>宽: <input type="number" id="opt_resizeWidth" value="640" min="100" max="1920"></label></div>
+            <div class="option-item"><label>高: <input type="number" id="opt_resizeHeight" value="480" min="100" max="1080"></label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>🔬 边缘检测</h4>
+            <div class="option-item">
+                <label><input type="checkbox" id="opt_edgeDetection"> 启用</label>
+                <select id="opt_edgeMethod">
+                    <option value="canny">Canny</option>
+                    <option value="sobel">Sobel</option>
+                    <option value="laplacian">Laplacian</option>
+                </select>
+            </div>
+            <div class="option-item"><label>阈值1: <input type="number" id="opt_cannyThreshold1" value="50" min="0" max="255"></label></div>
+            <div class="option-item"><label>阈值2: <input type="number" id="opt_cannyThreshold2" value="150" min="0" max="255"></label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>🧪 形态学操作</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_erode"> 腐蚀</label></div>
+            <div class="option-item"><label><input type="checkbox" id="opt_dilate"> 膨胀</label></div>
+            <div class="option-item"><label>核大小: <input type="number" id="opt_morphKernelSize" value="3" min="1" max="10"></label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>📊 阈值处理</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_threshold"> 启用</label></div>
+            <div class="option-item"><label>阈值: <input type="number" id="opt_thresholdValue" value="127" min="0" max="255"></label></div>
+            <div class="option-item">
+                <label>类型:
+                    <select id="opt_thresholdType">
+                        <option value="binary">二值化</option>
+                        <option value="binary_inv">反二值化</option>
+                        <option value="trunc">截断</option>
+                        <option value="tozero">归零</option>
+                        <option value="otsu">Otsu</option>
+                    </select>
+                </label>
+            </div>
+        </div>
+
+        <div class="option-group">
+            <h4>🎯 特征检测</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_contours"> 轮廓检测</label></div>
+            <div class="option-item"><label><input type="checkbox" id="opt_houghLines"> 霍夫直线</label></div>
+            <div class="option-item"><label><input type="checkbox" id="opt_cornerDetection"> 角点检测</label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>👤 人脸检测</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_faceDetection"> 启用人脸检测</label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>🎬 运动检测</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_motionDetection"> 启用运动检测</label></div>
+            <div class="option-item"><label>阈值: <input type="number" id="opt_motionThreshold" value="25" min="1" max="100"></label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>📱 二维码检测</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_qrCodeDetection"> 启用二维码检测</label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>🖼️ 图像增强</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_histogramEqualize"> 直方图均衡化</label></div>
+            <div class="option-item">
+                <label><input type="checkbox" id="opt_medianBlur"> 中值滤波</label>
+                <input type="number" id="opt_medianKernelSize" value="5" min="3" max="15" title="核大小">
+            </div>
+            <div class="option-item"><label><input type="checkbox" id="opt_bilateralFilter"> 双边滤波</label></div>
+            <div class="option-item">
+                <label>D: <input type="number" id="opt_bilateralD" value="9" min="1" max="15"></label>
+                <label>σColor: <input type="number" id="opt_bilateralSigmaColor" value="75" min="1" max="300"></label>
+                <label>σSpace: <input type="number" id="opt_bilateralSigmaSpace" value="75" min="1" max="300"></label>
+            </div>
+        </div>
+
+        <div class="option-group">
+            <h4>🎨 特效滤镜</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_cartoonEffect"> 卡通效果</label></div>
+            <div class="option-item"><label><input type="checkbox" id="opt_sketchEffect"> 素描效果</label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>🎭 自适应阈值</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_adaptiveThreshold"> 启用</label></div>
+            <div class="option-item"><label>块大小: <input type="number" id="opt_adaptiveBlockSize" value="11" min="3" max="31"></label></div>
+            <div class="option-item"><label>常数C: <input type="number" id="opt_adaptiveC" value="2" min="-10" max="10"></label></div>
+        </div>
+
+        <div class="option-group">
+            <h4>🌈 颜色过滤</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_colorFilter"> 启用HSV颜色过滤</label></div>
+            <div class="option-item">
+                <label>H: <input type="number" id="opt_colorMinH" value="0" min="0" max="180"> - <input type="number" id="opt_colorMaxH" value="180" min="0" max="180"></label>
+            </div>
+            <div class="option-item">
+                <label>S: <input type="number" id="opt_colorMinS" value="50" min="0" max="255"> - <input type="number" id="opt_colorMaxS" value="255" min="0" max="255"></label>
+            </div>
+            <div class="option-item">
+                <label>V: <input type="number" id="opt_colorMinV" value="50" min="0" max="255"> - <input type="number" id="opt_colorMaxV" value="255" min="0" max="255"></label>
+            </div>
+        </div>
+
+        <div class="option-group">
+            <h4>✏️ 水印与编码</h4>
+            <div class="option-item"><label><input type="checkbox" id="opt_watermark"> 水印</label></div>
+            <div class="option-item"><label>文字: <input type="text" id="opt_watermarkText" value="OpenCV"></label></div>
+            <div class="option-item"><label>JPEG质量: <input type="number" id="opt_jpegQuality" value="75" min="10" max="100"></label></div>
+            <div class="option-item"><label><input type="checkbox" id="opt_drawTimestamp"> 显示时间戳</label></div>
+            <div class="option-item"><label><input type="checkbox" id="opt_drawFps"> 显示FPS</label></div>
+        </div>
+    </div>
+
+    <script>
+        // ===== 由主控制台通过 iframe 参数注入 =====
+        const params = new URLSearchParams(location.search);
+        const deviceId = params.get('deviceId') || '';
+        const apiKey = params.get('apiKey') || 'default-api-key';
+        const authHeaders = { 'Api-Key': apiKey };
+
+        document.getElementById('deviceName').textContent = params.get('deviceName') || deviceId;
+        if (deviceId) {
+            const os = document.getElementById('deviceIdHolder');
+        }
+
+        function setStatus(text, ok) {
+            const el = document.getElementById('statusText');
+            el.textContent = text;
+            el.style.color = ok ? '#0f7b0f' : '#d13438';
+        }
+
+        function deviceIdBase64(id) {
+            return btoa(unescape(encodeURIComponent(id))).replace(/\+/g, '-').replace(/\//g, '_');
+        }
+
+        function getOptionsFromForm() {
+            return {
+                grayscale: document.getElementById('opt_grayscale').checked,
+                blur: document.getElementById('opt_blur').checked,
+                blurKernelSize: parseInt(document.getElementById('opt_blurKernelSize').value),
+                edgeDetection: document.getElementById('opt_edgeDetection').checked,
+                edgeMethod: document.getElementById('opt_edgeMethod').value,
+                cannyThreshold1: parseInt(document.getElementById('opt_cannyThreshold1').value),
+                cannyThreshold2: parseInt(document.getElementById('opt_cannyThreshold2').value),
+                faceDetection: document.getElementById('opt_faceDetection').checked,
+                motionDetection: document.getElementById('opt_motionDetection').checked,
+                motionThreshold: parseInt(document.getElementById('opt_motionThreshold').value),
+                qrCodeDetection: document.getElementById('opt_qrCodeDetection').checked,
+                sharpen: document.getElementById('opt_sharpen').checked,
+                contrastEnhance: document.getElementById('opt_contrastEnhance').checked,
+                contrastAlpha: parseFloat(document.getElementById('opt_contrastAlpha').value),
+                contrastBeta: parseInt(document.getElementById('opt_contrastBeta').value),
+                flip: document.getElementById('opt_flip').checked,
+                flipCode: parseInt(document.getElementById('opt_flipCode').value),
+                rotate: document.getElementById('opt_rotate').checked,
+                rotateAngle: parseFloat(document.getElementById('opt_rotateAngle').value),
+                resize: document.getElementById('opt_resize').checked,
+                resizeWidth: parseInt(document.getElementById('opt_resizeWidth').value),
+                resizeHeight: parseInt(document.getElementById('opt_resizeHeight').value),
+                drawTimestamp: document.getElementById('opt_drawTimestamp').checked,
+                drawFps: document.getElementById('opt_drawFps').checked,
+                jpegQuality: parseInt(document.getElementById('opt_jpegQuality').value),
+                histogramEqualize: document.getElementById('opt_histogramEqualize').checked,
+                sepia: document.getElementById('opt_sepia').checked,
+                invert: document.getElementById('opt_invert').checked,
+                emboss: document.getElementById('opt_emboss').checked,
+                dilate: document.getElementById('opt_dilate').checked,
+                erode: document.getElementById('opt_erode').checked,
+                morphKernelSize: parseInt(document.getElementById('opt_morphKernelSize').value),
+                threshold: document.getElementById('opt_threshold').checked,
+                thresholdValue: parseInt(document.getElementById('opt_thresholdValue').value),
+                thresholdType: document.getElementById('opt_thresholdType').value,
+                contours: document.getElementById('opt_contours').checked,
+                houghLines: document.getElementById('opt_houghLines').checked,
+                cornerDetection: document.getElementById('opt_cornerDetection').checked,
+                medianBlur: document.getElementById('opt_medianBlur').checked,
+                medianKernelSize: parseInt(document.getElementById('opt_medianKernelSize').value),
+                bilateralFilter: document.getElementById('opt_bilateralFilter').checked,
+                bilateralD: parseInt(document.getElementById('opt_bilateralD').value),
+                bilateralSigmaColor: parseInt(document.getElementById('opt_bilateralSigmaColor').value),
+                bilateralSigmaSpace: parseInt(document.getElementById('opt_bilateralSigmaSpace').value),
+                adaptiveThreshold: document.getElementById('opt_adaptiveThreshold').checked,
+                adaptiveBlockSize: parseInt(document.getElementById('opt_adaptiveBlockSize').value),
+                adaptiveC: parseInt(document.getElementById('opt_adaptiveC').value),
+                colorFilter: document.getElementById('opt_colorFilter').checked,
+                colorMinH: parseInt(document.getElementById('opt_colorMinH').value),
+                colorMaxH: parseInt(document.getElementById('opt_colorMaxH').value),
+                colorMinS: parseInt(document.getElementById('opt_colorMinS').value),
+                colorMaxS: parseInt(document.getElementById('opt_colorMaxS').value),
+                colorMinV: parseInt(document.getElementById('opt_colorMinV').value),
+                colorMaxV: parseInt(document.getElementById('opt_colorMaxV').value),
+                cartoonEffect: document.getElementById('opt_cartoonEffect').checked,
+                sketchEffect: document.getElementById('opt_sketchEffect').checked,
+                watermark: document.getElementById('opt_watermark').checked,
+                watermarkText: document.getElementById('opt_watermarkText').value
+            };
+        }
+
+        function setOptionsToForm(o) {
+            document.getElementById('opt_grayscale').checked = o.grayscale || false;
+            document.getElementById('opt_blur').checked = o.blur || false;
+            document.getElementById('opt_blurKernelSize').value = o.blurKernelSize || 5;
+            document.getElementById('opt_edgeDetection').checked = o.edgeDetection || false;
+            document.getElementById('opt_edgeMethod').value = o.edgeMethod || 'canny';
+            document.getElementById('opt_cannyThreshold1').value = o.cannyThreshold1 || 50;
+            document.getElementById('opt_cannyThreshold2').value = o.cannyThreshold2 || 150;
+            document.getElementById('opt_faceDetection').checked = o.faceDetection || false;
+            document.getElementById('opt_motionDetection').checked = o.motionDetection || false;
+            document.getElementById('opt_motionThreshold').value = o.motionThreshold || 25;
+            document.getElementById('opt_qrCodeDetection').checked = o.qrCodeDetection || false;
+            document.getElementById('opt_sharpen').checked = o.sharpen || false;
+            document.getElementById('opt_contrastEnhance').checked = o.contrastEnhance || false;
+            document.getElementById('opt_contrastAlpha').value = o.contrastAlpha || 1.5;
+            document.getElementById('opt_contrastBeta').value = o.contrastBeta || 0;
+            document.getElementById('opt_flip').checked = o.flip || false;
+            document.getElementById('opt_flipCode').value = o.flipCode || 1;
+            document.getElementById('opt_rotate').checked = o.rotate || false;
+            document.getElementById('opt_rotateAngle').value = o.rotateAngle || 90;
+            document.getElementById('opt_resize').checked = o.resize || false;
+            document.getElementById('opt_resizeWidth').value = o.resizeWidth || 640;
+            document.getElementById('opt_resizeHeight').value = o.resizeHeight || 480;
+            document.getElementById('opt_drawTimestamp').checked = o.drawTimestamp || false;
+            document.getElementById('opt_drawFps').checked = o.drawFps || false;
+            document.getElementById('opt_jpegQuality').value = o.jpegQuality || 75;
+            document.getElementById('opt_histogramEqualize').checked = o.histogramEqualize || false;
+            document.getElementById('opt_sepia').checked = o.sepia || false;
+            document.getElementById('opt_invert').checked = o.invert || false;
+            document.getElementById('opt_emboss').checked = o.emboss || false;
+            document.getElementById('opt_dilate').checked = o.dilate || false;
+            document.getElementById('opt_erode').checked = o.erode || false;
+            document.getElementById('opt_morphKernelSize').value = o.morphKernelSize || 3;
+            document.getElementById('opt_threshold').checked = o.threshold || false;
+            document.getElementById('opt_thresholdValue').value = o.thresholdValue || 127;
+            document.getElementById('opt_thresholdType').value = o.thresholdType || 'binary';
+            document.getElementById('opt_contours').checked = o.contours || false;
+            document.getElementById('opt_houghLines').checked = o.houghLines || false;
+            document.getElementById('opt_cornerDetection').checked = o.cornerDetection || false;
+            document.getElementById('opt_medianBlur').checked = o.medianBlur || false;
+            document.getElementById('opt_medianKernelSize').value = o.medianKernelSize || 5;
+            document.getElementById('opt_bilateralFilter').checked = o.bilateralFilter || false;
+            document.getElementById('opt_bilateralD').value = o.bilateralD || 9;
+            document.getElementById('opt_bilateralSigmaColor').value = o.bilateralSigmaColor || 75;
+            document.getElementById('opt_bilateralSigmaSpace').value = o.bilateralSigmaSpace || 75;
+            document.getElementById('opt_adaptiveThreshold').checked = o.adaptiveThreshold || false;
+            document.getElementById('opt_adaptiveBlockSize').value = o.adaptiveBlockSize || 11;
+            document.getElementById('opt_adaptiveC').value = o.adaptiveC || 2;
+            document.getElementById('opt_colorFilter').checked = o.colorFilter || false;
+            document.getElementById('opt_colorMinH').value = o.colorMinH || 0;
+            document.getElementById('opt_colorMaxH').value = o.colorMaxH || 180;
+            document.getElementById('opt_colorMinS').value = o.colorMinS || 50;
+            document.getElementById('opt_colorMaxS').value = o.colorMaxS || 255;
+            document.getElementById('opt_colorMinV').value = o.colorMinV || 50;
+            document.getElementById('opt_colorMaxV').value = o.colorMaxV || 255;
+            document.getElementById('opt_cartoonEffect').checked = o.cartoonEffect || false;
+            document.getElementById('opt_sketchEffect').checked = o.sketchEffect || false;
+            document.getElementById('opt_watermark').checked = o.watermark || false;
+            document.getElementById('opt_watermarkText').value = o.watermarkText || 'OpenCV';
+        }
+
+        async function loadOptions() {
+            if (!deviceId) { setStatus('未指定设备', false); return; }
+            try {
+                const res = await fetch(`/stream/options/${deviceIdBase64(deviceId)}`, { headers: authHeaders });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    setOptionsToForm(data.data);
+                    setStatus('配置已加载', true);
+                } else {
+                    setStatus('加载失败: ' + data.message, false);
+                }
+            } catch (e) {
+                setStatus('加载失败: ' + e.message, false);
+            }
+        }
+
+        async function saveOptions() {
+            if (!deviceId) { setStatus('未指定设备', false); return; }
+            try {
+                const res = await fetch(`/stream/options/${deviceIdBase64(deviceId)}`, {
+                    method: 'POST',
+                    headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders),
+                    body: JSON.stringify(getOptionsFromForm())
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    setStatus('配置保存成功，已实时生效', true);
+                } else {
+                    setStatus('保存失败: ' + data.message, false);
+                }
+            } catch (e) {
+                setStatus('保存失败: ' + e.message, false);
+            }
+        }
+
+        function resetOptions() {
+            setOptionsToForm({});
+            setStatus('已重置为默认值（尚未保存）', true);
+        }
+
+        loadOptions();
+    </script>
+</body>
+</html>

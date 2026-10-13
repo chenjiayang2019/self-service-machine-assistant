@@ -5,6 +5,10 @@
   "assembly": "UvcDshowProvider.dll",
   "type": "ThisDLL.Camera.Plugins.UvcDshow.UvcDshowProvider",
   "matchHardwareIds": ["USB\\*"],
+  "settingsPage": "settings.html",
+  "menu": [
+    { "id": "camera-settings", "title": "摄像头设置", "page": "settings.html", "order": 10 }
+  ],
   "priority": 100,
   "enabled": true
 }

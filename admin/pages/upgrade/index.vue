@@ -44,7 +44,8 @@ async function onUploadFile(e: Event) {
       messageOk.value = false
     }
   } catch (err: any) {
-    message.value = `上传失败：${err?.message ?? err}`
+    // createError 走 HTTP 错误码时 $fetch 抛错，message 在 data 中
+    message.value = err?.data?.message ?? err?.message ?? '上传失败'
     messageOk.value = false
   } finally {
     uploading.value = false
@@ -87,7 +88,8 @@ async function publish() {
       messageOk.value = false
     }
   } catch (err: any) {
-    message.value = `发布失败：${err?.data?.message ?? err?.message ?? err}`
+    // createError 走 HTTP 错误码时 $fetch 抛错，message 在 data 中
+    message.value = err?.data?.message ?? err?.message ?? '发布失败'
     messageOk.value = false
   } finally {
     publishing.value = false

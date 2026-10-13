@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 
 <head>
@@ -88,6 +88,18 @@
         /* ---------- 侧边导航（Edge 设置风格） ---------- */
 
         .nav-tabs {
+            display: block;
+        }
+
+        .nav-group-title {
+            padding: 14px 12px 6px;
+            font-size: 11px;
+            color: #999;
+            letter-spacing: 1px;
+            font-weight: 600;
+        }
+
+        #pluginMenuItems {
             display: block;
         }
 
@@ -418,57 +430,6 @@
             color: #856404;
         }
 
-        .options-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-            gap: 15px;
-            margin-top: 15px;
-        }
-
-        .option-group {
-            border: 1px solid #eee;
-            border-radius: 8px;
-            padding: 12px;
-        }
-
-        .option-group h4 {
-            margin-bottom: 10px;
-            color: #1b1b1b;
-            font-size: 14px;
-            border-bottom: 1px solid #f0f0f0;
-            padding-bottom: 8px;
-        }
-
-        .option-item {
-            display: flex;
-            align-items: center;
-            margin-bottom: 8px;
-        }
-
-        .option-item label {
-            flex: 1;
-            font-size: 13px;
-            color: #555;
-        }
-
-        .option-item input[type="checkbox"] {
-            width: 18px;
-            height: 18px;
-            margin-right: 8px;
-        }
-
-        .option-item input[type="number"],
-        .option-item select,
-        .option-item input[type="text"] {
-            width: 100px;
-            padding: 4px 8px;
-            font-size: 12px;
-        }
-
-        .option-item select {
-            width: 120px;
-        }
-
         .code-block {
             background: #2d2d2d;
             color: #f8f8f2;
@@ -550,6 +511,37 @@
             height: 16px;
             flex-shrink: 0;
         }
+
+        /* 系统升级页：进度条 */
+        .upgrade-progress {
+            height: 8px;
+            background: #ececec;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 10px 0 4px;
+        }
+        .upgrade-progress > div {
+            height: 100%;
+            background: #0067c0;
+            border-radius: 4px;
+            transition: width 0.4s;
+        }
+        .upgrade-kv {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 10px 20px;
+            margin-top: 6px;
+        }
+        .upgrade-kv .k {
+            font-size: 12px;
+            color: #767676;
+            margin-bottom: 2px;
+        }
+        .upgrade-kv .v {
+            font-size: 14px;
+            color: #1b1b1b;
+            font-weight: 600;
+        }
     </style>
 </head>
 
@@ -567,25 +559,28 @@
                     <svg viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/></svg>
                     <span>视频流</span>
                 </button>
-                <button class="nav-tab" data-tab="options" onclick="showTab('options')">
-                    <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg>
-                    <span>流配置</span>
+                <button class="nav-tab" data-tab="api" onclick="showTab('api')">
+                    <svg viewBox="0 0 24 24"><path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4z"/><path d="M9 4v16"/></svg>
+                    <span>接口文档</span>
                 </button>
+                <div class="nav-group-title">插件</div>
                 <button class="nav-tab" data-tab="plugins" onclick="showTab('plugins')">
                     <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 7V4M14 7V4M10 20v-3M14 20v-3M7 10H4M7 14H4M20 10h-3M20 14h-3"/></svg>
                     <span>插件管理</span>
+                </button>
+                <span id="pluginMenuItems"></span>
+                <div class="nav-group-title">系统</div>
+                <button class="nav-tab" data-tab="settings" onclick="showTab('settings')">
+                    <svg viewBox="0 0 24 24"><path d="M6 4v6M6 14v6M12 4v9M12 17v3M18 4v2M18 10v10"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="15" r="2"/><circle cx="18" cy="8" r="2"/></svg>
+                    <span>系统设置</span>
                 </button>
                 <button class="nav-tab" data-tab="sysconfig" onclick="showTab('sysconfig')">
                     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9L16.9 7.1M7.1 16.9l-2.2 2.2"/></svg>
                     <span>系统配置</span>
                 </button>
-                <button class="nav-tab" data-tab="settings" onclick="showTab('settings')">
-                    <svg viewBox="0 0 24 24"><path d="M6 4v6M6 14v6M12 4v9M12 17v3M18 4v2M18 10v10"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="15" r="2"/><circle cx="18" cy="8" r="2"/></svg>
-                    <span>设置</span>
-                </button>
-                <button class="nav-tab" data-tab="api" onclick="showTab('api')">
-                    <svg viewBox="0 0 24 24"><path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4z"/><path d="M9 4v16"/></svg>
-                    <span>接口文档</span>
+                <button class="nav-tab" data-tab="upgrade" onclick="showTab('upgrade')">
+                    <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                    <span>系统升级</span>
                 </button>
             </nav>
         </aside>
@@ -635,254 +630,6 @@
                     <div id="detectionHistory"
                         style="max-height:200px; overflow-y:auto; background:white; border-radius:6px; padding:10px;">
                         <div style="color:#999; font-size:12px; text-align:center;">暂无检测记录</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div id="options" class="tab-content">
-            <div style="margin-bottom:15px;">
-                <select id="optionsDeviceSelect">
-                    <option value="">选择设备...</option>
-                </select>
-                <button class="btn btn-primary" onclick="loadOptions()">加载配置</button>
-                <button class="btn btn-success" onclick="saveOptions()">保存配置</button>
-                <button class="btn btn-danger" onclick="resetOptions()">重置</button>
-            </div>
-
-            <div class="options-grid" id="optionsContainer">
-                <div class="option-group">
-                    <h4>🎨 基础效果</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_grayscale"> 灰度</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_invert"> 反色</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_sepia"> 复古</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_emboss"> 浮雕</label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>🔍 滤镜效果</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_blur"> 模糊</label>
-                        <input type="number" id="opt_blurKernelSize" value="5" min="3" max="15" title="核大小">
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_sharpen"> 锐化</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_contrastEnhance"> 对比度增强</label>
-                    </div>
-                    <div class="option-item">
-                        <label>Alpha: <input type="number" id="opt_contrastAlpha" value="1.5" step="0.1" min="0.1"
-                                max="3"></label>
-                    </div>
-                    <div class="option-item">
-                        <label>Beta: <input type="number" id="opt_contrastBeta" value="0" min="-100" max="100"></label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>📐 几何变换</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_flip"> 翻转</label>
-                        <select id="opt_flipCode">
-                            <option value="1">水平</option>
-                            <option value="0">垂直</option>
-                            <option value="-1">对角</option>
-                        </select>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_rotate"> 旋转</label>
-                        <input type="number" id="opt_rotateAngle" value="90" min="0" max="360" title="角度">
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_resize"> 缩放</label>
-                    </div>
-                    <div class="option-item">
-                        <label>宽: <input type="number" id="opt_resizeWidth" value="640" min="100" max="1920"></label>
-                    </div>
-                    <div class="option-item">
-                        <label>高: <input type="number" id="opt_resizeHeight" value="480" min="100" max="1080"></label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>🔬 边缘检测</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_edgeDetection"> 启用</label>
-                        <select id="opt_edgeMethod">
-                            <option value="canny">Canny</option>
-                            <option value="sobel">Sobel</option>
-                            <option value="laplacian">Laplacian</option>
-                        </select>
-                    </div>
-                    <div class="option-item">
-                        <label>阈值1: <input type="number" id="opt_cannyThreshold1" value="50" min="0" max="255"></label>
-                    </div>
-                    <div class="option-item">
-                        <label>阈值2: <input type="number" id="opt_cannyThreshold2" value="150" min="0" max="255"></label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>🧪 形态学操作</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_erode"> 腐蚀</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_dilate"> 膨胀</label>
-                    </div>
-                    <div class="option-item">
-                        <label>核大小: <input type="number" id="opt_morphKernelSize" value="3" min="1" max="10"></label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>📊 阈值处理</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_threshold"> 启用</label>
-                    </div>
-                    <div class="option-item">
-                        <label>阈值: <input type="number" id="opt_thresholdValue" value="127" min="0" max="255"></label>
-                    </div>
-                    <div class="option-item">
-                        <label>类型:
-                            <select id="opt_thresholdType">
-                                <option value="binary">二值化</option>
-                                <option value="binary_inv">反二值化</option>
-                                <option value="trunc">截断</option>
-                                <option value="tozero">归零</option>
-                                <option value="otsu">Otsu</option>
-                            </select>
-                        </label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>🎯 特征检测</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_contours"> 轮廓检测</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_houghLines"> 霍夫直线</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_cornerDetection"> 角点检测</label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>👤 人脸检测</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_faceDetection"> 启用人脸检测</label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>🎬 运动检测</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_motionDetection"> 启用运动检测</label>
-                    </div>
-                    <div class="option-item">
-                        <label>阈值: <input type="number" id="opt_motionThreshold" value="25" min="1" max="100"></label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>📱 二维码检测</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_qrCodeDetection"> 启用二维码检测</label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>🖼️ 图像增强</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_histogramEqualize"> 直方图均衡化</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_medianBlur"> 中值滤波</label>
-                        <input type="number" id="opt_medianKernelSize" value="5" min="3" max="15" title="核大小">
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_bilateralFilter"> 双边滤波</label>
-                    </div>
-                    <div class="option-item">
-                        <label>D: <input type="number" id="opt_bilateralD" value="9" min="1" max="15"></label>
-                        <label>σColor: <input type="number" id="opt_bilateralSigmaColor" value="75" min="1"
-                                max="300"></label>
-                        <label>σSpace: <input type="number" id="opt_bilateralSigmaSpace" value="75" min="1"
-                                max="300"></label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>🎨 特效滤镜</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_cartoonEffect"> 卡通效果</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_sketchEffect"> 素描效果</label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>🎭 自适应阈值</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_adaptiveThreshold"> 启用</label>
-                    </div>
-                    <div class="option-item">
-                        <label>块大小: <input type="number" id="opt_adaptiveBlockSize" value="11" min="3" max="31"></label>
-                    </div>
-                    <div class="option-item">
-                        <label>常数C: <input type="number" id="opt_adaptiveC" value="2" min="-10" max="10"></label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>🌈 颜色过滤</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_colorFilter"> 启用HSV颜色过滤</label>
-                    </div>
-                    <div class="option-item">
-                        <label>H: <input type="number" id="opt_colorMinH" value="0" min="0" max="180"> - <input
-                                type="number" id="opt_colorMaxH" value="180" min="0" max="180"></label>
-                    </div>
-                    <div class="option-item">
-                        <label>S: <input type="number" id="opt_colorMinS" value="50" min="0" max="255"> - <input
-                                type="number" id="opt_colorMaxS" value="255" min="0" max="255"></label>
-                    </div>
-                    <div class="option-item">
-                        <label>V: <input type="number" id="opt_colorMinV" value="50" min="0" max="255"> - <input
-                                type="number" id="opt_colorMaxV" value="255" min="0" max="255"></label>
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>📝 叠加信息</h4>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_drawTimestamp"> 显示时间戳</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_drawFps"> 显示FPS</label>
-                    </div>
-                    <div class="option-item">
-                        <label><input type="checkbox" id="opt_watermark"> 水印</label>
-                        <input type="text" id="opt_watermarkText" value="OpenCV" placeholder="水印文字">
-                    </div>
-                </div>
-
-                <div class="option-group">
-                    <h4>⚙️ 编码设置</h4>
-                    <div class="option-item">
-                        <label>JPEG质量: <input type="number" id="opt_jpegQuality" value="75" min="10" max="100"></label>
                     </div>
                 </div>
             </div>
@@ -941,7 +688,52 @@
             </div>
         </div>
 
+        <div id="upgrade" class="tab-content">
+            <h3 class="section-title">升级状态</h3>
+            <div class="row-card" style="padding:20px 22px;">
+                <div id="upgradeStatusBody">
+                    <div class="loading">加载中...</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:12px; margin-top:16px; flex-wrap:wrap;">
+                    <button class="btn btn-primary" id="checkUpgradeBtn" onclick="checkUpgradeNow()">立即检测新版本</button>
+                    <span id="upgradeActionMsg" class="muted" style="font-size:12px;"></span>
+                </div>
+            </div>
+
+            <h3 class="section-title">自动升级</h3>
+            <div class="row-card" style="padding:20px 22px; max-width:680px;">
+                <div class="check-row" style="margin-bottom:16px;">
+                    <label><input id="setUpgradeEnabled" type="checkbox" /> 启用自动升级（后台检测并下载新版本）</label>
+                </div>
+                <div class="settings-grid">
+                    <div class="set-item">
+                        <label class="set-label">检测周期（分钟，1~1440）</label>
+                        <input id="setUpgradeInterval" type="number" min="1" max="1440" />
+                        <div class="set-hint">保存后于下一次检测时生效</div>
+                    </div>
+                    <div class="set-item">
+                        <label class="set-label">下载限速（KB/s，0 表示不限速）</label>
+                        <input id="setUpgradeSpeed" type="number" min="0" max="102400" />
+                        <div class="set-hint">限速可避免升级下载占用过多带宽</div>
+                    </div>
+                </div>
+                <div class="actions" style="margin-top:18px; display:flex; align-items:center; gap:12px;">
+                    <button class="btn btn-primary" style="margin-left:0;" id="saveUpgradeBtn" onclick="saveUpgradeSettings()">保存升级配置</button>
+                    <span id="saveUpgradeMsg" class="muted" style="font-size:12px;"></span>
+                </div>
+                <div class="api-note" style="margin-top:16px;">
+                    <strong>说明：</strong>升级包由后台管理系统发布。终端检测到新版本后自动下载并校验（SHA-256），
+                    到达发布时间窗（或紧急强更）后经独立更新进程完成备份、替换与自检，失败自动回滚，全程不中断自助业务。
+                </div>
+            </div>
+        </div>
+
         <div id="settings" class="tab-content">
+            <div id="pluginSettingsBlock" style="display:none; margin-bottom:4px;">
+                <div class="section-title">摄像头设置（由插件提供）</div>
+                <iframe id="pluginSettingsFrame" scrolling="no" style="width:100%; min-height:240px; border:none; border-radius:10px; display:block; background:#fff;"></iframe>
+            </div>
+
             <div class="section-title">服务</div>
             <div class="row-card" style="padding:18px 20px;">
                 <div class="settings-grid">
@@ -1317,6 +1109,14 @@
                             class="path">/system/errors?count=100</span></div>
                     <div class="api-desc">获取错误日志</div>
                 </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span class="path">/upgrade/status</span></div>
+                    <div class="api-desc">查询远程升级状态：阶段 / 进度 / 当前与目标版本 / 上次检测时间 / 服务器地址</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-post">POST</span><span class="path">/upgrade/check-now</span></div>
+                    <div class="api-desc">手动触发一次新版本检测（不等下一个检测周期）</div>
+                </div>
             </div>
 
             <div class="api-note">
@@ -1330,19 +1130,20 @@
 
     <script>
         let currentDeviceId = null;
-        let currentOptions = {};
         let isStarting = false;
         let isStopping = false;
 
         const TAB_TITLES = {
+            settings: '系统设置',
             devices: '设备列表',
             stream: '视频流',
-            options: '流配置',
             plugins: '插件管理',
             sysconfig: '系统配置',
-            settings: '设置',
+            upgrade: '系统升级',
             api: '接口文档'
         };
+
+        let upgradeStatusTimer = null;
 
         function showTab(tabId) {
             document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
@@ -1356,7 +1157,91 @@
             }
             if (tabId === 'sysconfig' && !serverConfigLoaded) loadServerConfig();
             if (tabId === 'plugins' && !pluginsLoaded) loadPlugins();
-            if (tabId === 'settings' && !systemSettingsLoaded) loadSystemSettings();
+            if (tabId === 'settings') {
+                if (!systemSettingsLoaded) loadSystemSettings();
+                refreshPluginSettingsFrame();
+            }
+            if (tabId === 'upgrade') {
+                startUpgradeStatusPolling();
+            } else {
+                stopUpgradeStatusPolling();
+            }
+        }
+
+        // iframe 高度自适应（同源）：消除固定 min-height 留下的空白与 iframe 内部滚动条。
+        // 插件页面由本程序同源服务，可直读 scrollHeight；跨域时静默保持 CSS 兜底高度。
+        function autoResizeIframe(frame, opts) {
+            if (!frame) return;
+            const min = (opts && opts.min) || 240;
+            const max = (opts && opts.max) || 20000;
+            let observer = null;
+            let pollTimer = null;
+            let lastHeight = -1;
+
+            const adjust = () => {
+                try {
+                    const doc = frame.contentDocument;
+                    if (!doc || !doc.body) return false;
+                    const h = Math.max(
+                        doc.documentElement ? doc.documentElement.scrollHeight : 0,
+                        doc.body.scrollHeight
+                    );
+                    // +8 缓冲：抵消子文档底部 margin 被裁 1px 的情况
+                    const target = Math.min(Math.max(h + 8, min), max);
+                    // 震荡保护：高度差 <2px 不写样式，避免任何 adjust→resize→adjust 回路
+                    if (lastHeight >= 0 && Math.abs(target - lastHeight) < 2) return true;
+                    lastHeight = target;
+                    frame.style.height = target + 'px';
+                    return true;
+                } catch (e) {
+                    return false; // 跨域：维持 CSS 高度
+                }
+            };
+
+            frame.addEventListener('load', () => {
+                adjust();
+                try {
+                    if (observer) observer.disconnect();
+                    observer = new ResizeObserver(adjust);
+                    observer.observe(frame.contentDocument.body);
+                } catch (e) { /* 跨域或不支持 ResizeObserver */ }
+                // 插件页内部异步渲染（fetch 后长高）兜底轮询，约 9 秒后自停
+                if (pollTimer) return;
+                let ticks = 0;
+                pollTimer = setInterval(() => {
+                    adjust();
+                    if (++ticks >= 30) { clearInterval(pollTimer); pollTimer = null; }
+                }, 300);
+            });
+
+            // src 未变化（缓存命中不触发 load）时兜一次
+            setTimeout(adjust, 300);
+        }
+
+        // 系统设置页顶部：iframe 嵌入第一台带设置页设备的插件设置页（无则隐藏区块）
+        async function refreshPluginSettingsFrame() {
+            const block = document.getElementById('pluginSettingsBlock');
+            const frame = document.getElementById('pluginSettingsFrame');
+            if (!block || !frame) return;
+
+            try {
+                const res = await fetch('/devices', { headers: { 'Api-Key': 'default-api-key' } });
+                const data = await res.json();
+                const target = (data.data || []).find(d => d.SettingsPage);
+                if (target && target.SettingsPage) {
+                    const src = `${location.origin}${target.SettingsPage}` +
+                                `?deviceId=${encodeURIComponent(target.DeviceID)}` +
+                                `&deviceName=${encodeURIComponent(target.Name || '')}&apiKey=default-api-key`;
+                    if (!frame.src.endsWith(src)) frame.src = src;
+                    block.style.display = '';
+                    autoResizeIframe(frame, { min: 240 });
+                } else {
+                    frame.src = 'about:blank';
+                    block.style.display = 'none';
+                }
+            } catch (e) {
+                block.style.display = 'none';
+            }
         }
 
         async function loadDevices() {
@@ -1365,27 +1250,36 @@
                 const data = await res.json();
                 const container = document.getElementById('deviceListContainer');
                 const select = document.getElementById('cameraSelect');
-                const optionsSelect = document.getElementById('optionsDeviceSelect');
 
                 if (!data.data || data.data.length === 0) {
                     container.innerHTML = '<div class="loading">未找到设备</div>';
+                    const streamNav = document.querySelector('.nav-tab[data-tab="stream"]');
+                    if (streamNav) streamNav.style.display = 'none';
                     return;
                 }
 
+                // 视频流菜单：有可用摄像头才显示
+                const camCount = data.data.filter(d => d.ConnectionType === 'Camera').length;
+                const streamNav = document.querySelector('.nav-tab[data-tab="stream"]');
+                if (streamNav) streamNav.style.display = camCount > 0 ? '' : 'none';
+
+                // 缓存设备数据（供插件设置页等场景使用）
+                window.deviceCache = data.data;
+
                 container.innerHTML = '';
                 select.innerHTML = '<option value="">选择设备...</option>';
-                optionsSelect.innerHTML = '<option value="">选择设备...</option>';
 
                 data.data.forEach(device => {
                     const div = document.createElement('div');
                     div.className = 'device-item';
                     div.innerHTML = `
-                        <span class="device-name">${device.Name || device.DeviceID}</span>
+                        <span class="device-name">${device.Name || device.DeviceID}
+                            ${device.Provider ? `<span class="badge info" style="margin-left:8px;">${device.Provider}</span>` : ''}
+                        </span>
                         <div>
                             <span class="device-status ${device.Status !== 'OK' ? 'error' : ''}">${device.Status}</span>
                             ${device.ConnectionType === 'Camera' ? `<button class="btn btn-primary" onclick="quickStart('${device.DeviceID}')">预览</button>` : ''}
-                        </div>
-                    `;
+                        </div>`;
                     container.appendChild(div);
 
                     if (device.ConnectionType === 'Camera' || device.Name?.includes('摄像头') || device.Name?.includes('Camera')) {
@@ -1393,9 +1287,14 @@
                         opt.value = device.DeviceID;
                         opt.textContent = device.Name || device.DeviceID;
                         select.appendChild(opt);
-                        optionsSelect.appendChild(opt.cloneNode(true));
                     }
                 });
+
+                // 默认选中第一台摄像头设备
+                if (!select.value) {
+                    const firstCam = data.data.find(d => d.ConnectionType === 'Camera');
+                    if (firstCam) select.value = firstCam.DeviceID;
+                }
             } catch (e) {
                 document.getElementById('deviceListContainer').innerHTML = '<div class="loading">加载失败</div>';
             }
@@ -1480,186 +1379,6 @@
             } finally {
                 isStopping = false;
             }
-        }
-
-        function getOptionsFromForm() {
-            return {
-                grayscale: document.getElementById('opt_grayscale').checked,
-                blur: document.getElementById('opt_blur').checked,
-                blurKernelSize: parseInt(document.getElementById('opt_blurKernelSize').value),
-                edgeDetection: document.getElementById('opt_edgeDetection').checked,
-                edgeMethod: document.getElementById('opt_edgeMethod').value,
-                cannyThreshold1: parseInt(document.getElementById('opt_cannyThreshold1').value),
-                cannyThreshold2: parseInt(document.getElementById('opt_cannyThreshold2').value),
-                faceDetection: document.getElementById('opt_faceDetection').checked,
-                motionDetection: document.getElementById('opt_motionDetection').checked,
-                motionThreshold: parseFloat(document.getElementById('opt_motionThreshold').value),
-                qrCodeDetection: document.getElementById('opt_qrCodeDetection').checked,
-                sharpen: document.getElementById('opt_sharpen').checked,
-                contrastEnhance: document.getElementById('opt_contrastEnhance').checked,
-                contrastAlpha: parseFloat(document.getElementById('opt_contrastAlpha').value),
-                contrastBeta: parseInt(document.getElementById('opt_contrastBeta').value),
-                flip: document.getElementById('opt_flip').checked,
-                flipCode: parseInt(document.getElementById('opt_flipCode').value),
-                rotate: document.getElementById('opt_rotate').checked,
-                rotateAngle: parseFloat(document.getElementById('opt_rotateAngle').value),
-                resize: document.getElementById('opt_resize').checked,
-                resizeWidth: parseInt(document.getElementById('opt_resizeWidth').value),
-                resizeHeight: parseInt(document.getElementById('opt_resizeHeight').value),
-                drawTimestamp: document.getElementById('opt_drawTimestamp').checked,
-                drawFps: document.getElementById('opt_drawFps').checked,
-                jpegQuality: parseInt(document.getElementById('opt_jpegQuality').value),
-                histogramEqualize: document.getElementById('opt_histogramEqualize').checked,
-                sepia: document.getElementById('opt_sepia').checked,
-                invert: document.getElementById('opt_invert').checked,
-                emboss: document.getElementById('opt_emboss').checked,
-                dilate: document.getElementById('opt_dilate').checked,
-                erode: document.getElementById('opt_erode').checked,
-                morphKernelSize: parseInt(document.getElementById('opt_morphKernelSize').value),
-                threshold: document.getElementById('opt_threshold').checked,
-                thresholdValue: parseInt(document.getElementById('opt_thresholdValue').value),
-                thresholdType: document.getElementById('opt_thresholdType').value,
-                contours: document.getElementById('opt_contours').checked,
-                houghLines: document.getElementById('opt_houghLines').checked,
-                cornerDetection: document.getElementById('opt_cornerDetection').checked,
-                medianBlur: document.getElementById('opt_medianBlur').checked,
-                medianKernelSize: parseInt(document.getElementById('opt_medianKernelSize').value),
-                bilateralFilter: document.getElementById('opt_bilateralFilter').checked,
-                bilateralD: parseInt(document.getElementById('opt_bilateralD').value),
-                bilateralSigmaColor: parseInt(document.getElementById('opt_bilateralSigmaColor').value),
-                bilateralSigmaSpace: parseInt(document.getElementById('opt_bilateralSigmaSpace').value),
-                adaptiveThreshold: document.getElementById('opt_adaptiveThreshold').checked,
-                adaptiveBlockSize: parseInt(document.getElementById('opt_adaptiveBlockSize').value),
-                adaptiveC: parseInt(document.getElementById('opt_adaptiveC').value),
-                colorFilter: document.getElementById('opt_colorFilter').checked,
-                colorMinH: parseInt(document.getElementById('opt_colorMinH').value),
-                colorMaxH: parseInt(document.getElementById('opt_colorMaxH').value),
-                colorMinS: parseInt(document.getElementById('opt_colorMinS').value),
-                colorMaxS: parseInt(document.getElementById('opt_colorMaxS').value),
-                colorMinV: parseInt(document.getElementById('opt_colorMinV').value),
-                colorMaxV: parseInt(document.getElementById('opt_colorMaxV').value),
-                cartoonEffect: document.getElementById('opt_cartoonEffect').checked,
-                sketchEffect: document.getElementById('opt_sketchEffect').checked,
-                watermark: document.getElementById('opt_watermark').checked,
-                watermarkText: document.getElementById('opt_watermarkText').value
-            };
-        }
-
-        function setOptionsToForm(options) {
-            document.getElementById('opt_grayscale').checked = options.grayscale || false;
-            document.getElementById('opt_blur').checked = options.blur || false;
-            document.getElementById('opt_blurKernelSize').value = options.blurKernelSize || 5;
-            document.getElementById('opt_edgeDetection').checked = options.edgeDetection || false;
-            document.getElementById('opt_edgeMethod').value = options.edgeMethod || 'canny';
-            document.getElementById('opt_cannyThreshold1').value = options.cannyThreshold1 || 50;
-            document.getElementById('opt_cannyThreshold2').value = options.cannyThreshold2 || 150;
-            document.getElementById('opt_faceDetection').checked = options.faceDetection || false;
-            document.getElementById('opt_motionDetection').checked = options.motionDetection || false;
-            document.getElementById('opt_motionThreshold').value = options.motionThreshold || 25;
-            document.getElementById('opt_qrCodeDetection').checked = options.qrCodeDetection || false;
-            document.getElementById('opt_sharpen').checked = options.sharpen || false;
-            document.getElementById('opt_contrastEnhance').checked = options.contrastEnhance || false;
-            document.getElementById('opt_contrastAlpha').value = options.contrastAlpha || 1.5;
-            document.getElementById('opt_contrastBeta').value = options.contrastBeta || 0;
-            document.getElementById('opt_flip').checked = options.flip || false;
-            document.getElementById('opt_flipCode').value = options.flipCode || 1;
-            document.getElementById('opt_rotate').checked = options.rotate || false;
-            document.getElementById('opt_rotateAngle').value = options.rotateAngle || 90;
-            document.getElementById('opt_resize').checked = options.resize || false;
-            document.getElementById('opt_resizeWidth').value = options.resizeWidth || 640;
-            document.getElementById('opt_resizeHeight').value = options.resizeHeight || 480;
-            document.getElementById('opt_drawTimestamp').checked = options.drawTimestamp || false;
-            document.getElementById('opt_drawFps').checked = options.drawFps || false;
-            document.getElementById('opt_jpegQuality').value = options.jpegQuality || 75;
-            document.getElementById('opt_histogramEqualize').checked = options.histogramEqualize || false;
-            document.getElementById('opt_sepia').checked = options.sepia || false;
-            document.getElementById('opt_invert').checked = options.invert || false;
-            document.getElementById('opt_emboss').checked = options.emboss || false;
-            document.getElementById('opt_dilate').checked = options.dilate || false;
-            document.getElementById('opt_erode').checked = options.erode || false;
-            document.getElementById('opt_morphKernelSize').value = options.morphKernelSize || 3;
-            document.getElementById('opt_threshold').checked = options.threshold || false;
-            document.getElementById('opt_thresholdValue').value = options.thresholdValue || 127;
-            document.getElementById('opt_thresholdType').value = options.thresholdType || 'binary';
-            document.getElementById('opt_contours').checked = options.contours || false;
-            document.getElementById('opt_houghLines').checked = options.houghLines || false;
-            document.getElementById('opt_cornerDetection').checked = options.cornerDetection || false;
-            document.getElementById('opt_medianBlur').checked = options.medianBlur || false;
-            document.getElementById('opt_medianKernelSize').value = options.medianKernelSize || 5;
-            document.getElementById('opt_bilateralFilter').checked = options.bilateralFilter || false;
-            document.getElementById('opt_bilateralD').value = options.bilateralD || 9;
-            document.getElementById('opt_bilateralSigmaColor').value = options.bilateralSigmaColor || 75;
-            document.getElementById('opt_bilateralSigmaSpace').value = options.bilateralSigmaSpace || 75;
-            document.getElementById('opt_adaptiveThreshold').checked = options.adaptiveThreshold || false;
-            document.getElementById('opt_adaptiveBlockSize').value = options.adaptiveBlockSize || 11;
-            document.getElementById('opt_adaptiveC').value = options.adaptiveC || 2;
-            document.getElementById('opt_colorFilter').checked = options.colorFilter || false;
-            document.getElementById('opt_colorMinH').value = options.colorMinH || 0;
-            document.getElementById('opt_colorMaxH').value = options.colorMaxH || 180;
-            document.getElementById('opt_colorMinS').value = options.colorMinS || 50;
-            document.getElementById('opt_colorMaxS').value = options.colorMaxS || 255;
-            document.getElementById('opt_colorMinV').value = options.colorMinV || 50;
-            document.getElementById('opt_colorMaxV').value = options.colorMaxV || 255;
-            document.getElementById('opt_cartoonEffect').checked = options.cartoonEffect || false;
-            document.getElementById('opt_sketchEffect').checked = options.sketchEffect || false;
-            document.getElementById('opt_watermark').checked = options.watermark || false;
-            document.getElementById('opt_watermarkText').value = options.watermarkText || 'OpenCV';
-        }
-
-        async function loadOptions() {
-            const deviceId = document.getElementById('optionsDeviceSelect').value;
-            if (!deviceId) { alert('请选择设备'); return; }
-
-            try {
-                const deviceIdBase64 = btoa(unescape(encodeURIComponent(deviceId))).replace(/\+/g, '-').replace(/\//g, '_');
-                const res = await fetch(`/stream/options/${deviceIdBase64}`, {
-                    headers: { 'Api-Key': 'default-api-key' }
-                });
-                const data = await res.json();
-
-                if (data.status === 'success') {
-                    currentOptions = data.data;
-                    setOptionsToForm(currentOptions);
-                    alert('配置加载成功');
-                } else {
-                    alert('加载失败: ' + data.message);
-                }
-            } catch (e) {
-                alert('加载失败: ' + e.message);
-            }
-        }
-
-        async function saveOptions() {
-            const deviceId = document.getElementById('optionsDeviceSelect').value;
-            if (!deviceId) { alert('请选择设备'); return; }
-
-            const options = getOptionsFromForm();
-
-            try {
-                const deviceIdBase64 = btoa(unescape(encodeURIComponent(deviceId))).replace(/\+/g, '-').replace(/\//g, '_');
-                const res = await fetch(`/stream/options/${deviceIdBase64}`, {
-                    method: 'POST',
-                    headers: {
-                        'Api-Key': 'default-api-key',
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify(options)
-                });
-                const data = await res.json();
-
-                if (data.status === 'success') {
-                    currentOptions = options;
-                    alert('配置保存成功');
-                } else {
-                    alert('保存失败: ' + data.message);
-                }
-            } catch (e) {
-                alert('保存失败: ' + e.message);
-            }
-        }
-
-        function resetOptions() {
-            setOptionsToForm({});
         }
 
         let ws = null;
@@ -1978,6 +1697,7 @@
         let pluginsLoaded = false;
 
         const PUZZLE_ICON = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 7V4M14 7V4M10 20v-3M14 20v-3M7 10H4M7 14H4M20 10h-3M20 14h-3"/></svg>';
+        const PUZZLE_INNER = '<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 7V4M14 7V4M10 20v-3M14 20v-3M7 10H4M7 14H4M20 10h-3M20 14h-3"/>';
 
         async function loadPlugins() {
             const body = document.getElementById('pluginsBody');
@@ -2061,6 +1781,174 @@
             ).join('');
         }
 
+        // ---------- 系统升级页 ----------
+
+        const UPGRADE_PHASE_META = {
+            idle:       { label: '空闲',   cls: 'off'  },
+            checking:   { label: '检测中', cls: 'info' },
+            downloading:{ label: '下载中', cls: 'info' },
+            ready:      { label: '待应用', cls: 'warn' },
+            installing: { label: '安装中', cls: 'warn' },
+            failed:     { label: '失败',   cls: 'off'  }
+        };
+
+        function fmtUpgradeTime(iso) {
+            if (!iso) return '-';
+            const d = new Date(iso);
+            return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString();
+        }
+
+        function fmtBytes(n) {
+            if (!n && n !== 0) return '-';
+            if (n < 1024) return n + ' B';
+            if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+            if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+            return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+        }
+
+        function startUpgradeStatusPolling() {
+            loadUpgradeStatus();
+            loadUpgradeSettings();
+            if (upgradeStatusTimer) return;
+            upgradeStatusTimer = setInterval(loadUpgradeStatus, 3000);
+        }
+
+        function stopUpgradeStatusPolling() {
+            if (upgradeStatusTimer) {
+                clearInterval(upgradeStatusTimer);
+                upgradeStatusTimer = null;
+            }
+        }
+
+        async function loadUpgradeStatus() {
+            const body = document.getElementById('upgradeStatusBody');
+            if (!body) return;
+            try {
+                const res = await fetch('/upgrade/status', { headers: { 'Api-Key': 'default-api-key' } });
+                const data = await res.json();
+                if (data.status !== 'success') throw new Error(data.message || '加载失败');
+                renderUpgradeStatus(data.data);
+            } catch (e) {
+                body.innerHTML = `<div class="loading" style="color:#d13438;">状态加载失败：${e.message}</div>`;
+            }
+        }
+
+        function renderUpgradeStatus(s) {
+            const body = document.getElementById('upgradeStatusBody');
+            const meta = UPGRADE_PHASE_META[s.phase] || { label: s.phase || '-', cls: 'off' };
+            const showProgress = (s.phase === 'downloading' || s.phase === 'installing') && s.totalBytes > 0;
+            const percent = showProgress ? Math.min(100, Math.max(0, s.progressPercent || 0)) : 0;
+
+            body.innerHTML = `
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <span class="badge ${meta.cls}" style="font-size:13px; padding:4px 12px;">${meta.label}</span>
+                    <span class="muted" style="font-size:13px;">${s.message || ''}</span>
+                </div>
+                ${showProgress ? `
+                <div class="upgrade-progress"><div style="width:${percent}%"></div></div>
+                <div class="muted" style="font-size:12px;">${percent.toFixed(1)}% · ${fmtBytes(s.downloadedBytes)} / ${fmtBytes(s.totalBytes)}</div>` : ''}
+                <div class="upgrade-kv" style="margin-top:14px;">
+                    <div><div class="k">当前版本</div><div class="v mono">${s.currentVersion || '-'}</div></div>
+                    <div><div class="k">目标版本</div><div class="v mono">${s.targetVersion || '-'}</div></div>
+                    <div><div class="k">设备 ID</div><div class="v mono" style="font-size:13px;">${s.deviceId || '-'}</div></div>
+                    <div><div class="k">自动升级</div><div class="v">${s.enabled ? '已启用' : '未启用'}</div></div>
+                    <div><div class="k">服务器地址</div><div class="v mono" style="font-size:12px; word-break:break-all;">${s.baseUrl || '未配置'}</div></div>
+                    <div><div class="k">上次检测</div><div class="v" style="font-weight:500; font-size:13px;">${fmtUpgradeTime(s.lastCheckTime)}</div></div>
+                </div>`;
+        }
+
+        async function checkUpgradeNow() {
+            const btn = document.getElementById('checkUpgradeBtn');
+            const msg = document.getElementById('upgradeActionMsg');
+            btn.disabled = true;
+            btn.textContent = '检测中...';
+            msg.textContent = '';
+            try {
+                const res = await fetch('/upgrade/check-now', {
+                    method: 'POST',
+                    headers: { 'Api-Key': 'default-api-key' }
+                });
+                const data = await res.json();
+                if (data.status !== 'success') throw new Error(data.message || '触发失败');
+                msg.textContent = '已触发检测，状态将自动刷新';
+                msg.style.color = 'var(--ok, #0f7b0f)';
+                setTimeout(loadUpgradeStatus, 1200);
+            } catch (e) {
+                msg.textContent = `触发失败：${e.message}`;
+                msg.style.color = '#d13438';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '立即检测新版本';
+            }
+        }
+
+        async function loadUpgradeSettings() {
+            try {
+                const res = await fetch('/system/settings', { headers: { 'Api-Key': 'default-api-key' } });
+                const data = await res.json();
+                if (data.status !== 'success') throw new Error(data.message || '加载失败');
+                const u = data.data.upgrade || {};
+                document.getElementById('setUpgradeEnabled').checked = !!u.enabled;
+                document.getElementById('setUpgradeInterval').value = u.checkIntervalMin ?? 30;
+                document.getElementById('setUpgradeSpeed').value = u.downloadSpeedLimitKBps ?? 0;
+            } catch (e) {
+                const msg = document.getElementById('saveUpgradeMsg');
+                msg.textContent = `加载失败：${e.message}`;
+                msg.style.color = '#d13438';
+            }
+        }
+
+        async function saveUpgradeSettings() {
+            const btn = document.getElementById('saveUpgradeBtn');
+            const msg = document.getElementById('saveUpgradeMsg');
+            btn.disabled = true;
+            btn.textContent = '保存中...';
+            msg.textContent = '';
+            try {
+                // 与系统设置共用保存接口，需携带其余必填字段（取当前已加载值）
+                const res0 = await fetch('/system/settings', { headers: { 'Api-Key': 'default-api-key' } });
+                const cur = (await res0.json()).data;
+                const payload = {
+                    httpPort: cur.httpPort,
+                    apiKey: cur.apiKey,
+                    enableCors: cur.enableCors,
+                    autoStart: cur.autoStart,
+                    autoOpenBrowser: cur.autoOpenBrowser,
+                    isKioskMode: cur.isKioskMode,
+                    kioskAddress: cur.kioskAddress || '',
+                    deviceTypes: cur.deviceTypes || [],
+                    upgrade: {
+                        enabled: document.getElementById('setUpgradeEnabled').checked,
+                        checkIntervalMin: parseInt(document.getElementById('setUpgradeInterval').value, 10),
+                        downloadSpeedLimitKBps: parseInt(document.getElementById('setUpgradeSpeed').value, 10)
+                    }
+                };
+                if (!Number.isInteger(payload.upgrade.checkIntervalMin) ||
+                    payload.upgrade.checkIntervalMin < 1 || payload.upgrade.checkIntervalMin > 1440) {
+                    throw new Error('检测周期需为 1~1440 的整数');
+                }
+                if (!Number.isInteger(payload.upgrade.downloadSpeedLimitKBps) ||
+                    payload.upgrade.downloadSpeedLimitKBps < 0 || payload.upgrade.downloadSpeedLimitKBps > 102400) {
+                    throw new Error('下载限速需为 0~102400 的整数');
+                }
+                const res = await fetch('/system/settings', {
+                    method: 'POST',
+                    headers: { 'Api-Key': 'default-api-key', 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (data.status !== 'success') throw new Error(data.message || '保存失败');
+                msg.textContent = data.data?.message || '已保存并生效';
+                msg.style.color = 'var(--ok, #0f7b0f)';
+            } catch (e) {
+                msg.textContent = `保存失败：${e.message}`;
+                msg.style.color = '#d13438';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '保存升级配置';
+            }
+        }
+
         async function loadSystemSettings() {
             try {
                 const res = await fetch('/system/settings', { headers: { 'Api-Key': 'default-api-key' } });
@@ -2116,6 +2004,9 @@
                 msg.textContent = text;
                 msg.style.color = 'var(--ok, #0f7b0f)';
                 savedApiKey = payload.apiKey;
+
+                // 设备类型等配置保存后立即刷新设备列表（即时生效）
+                loadDevices();
             } catch (e) {
                 msg.textContent = `保存失败：${e.message}`;
                 msg.style.color = '#d13438';
@@ -2201,6 +2092,54 @@
 
         connectWebSocket();
         loadDevices();
+
+        // 插件菜单：读取各插件 manifest.menu 声明，动态注册左侧菜单项（右侧 iframe 展示插件页面）
+        async function loadPluginMenuItems() {
+            try {
+                const res = await fetch('/camera/plugin-menu', { headers: { 'Api-Key': 'default-api-key' } });
+                const data = await res.json();
+                if (data.status !== 'success') return;
+
+                const nav = document.querySelector('.nav-tabs');
+                const group = document.getElementById('pluginMenuItems');
+
+                for (const item of (data.data || [])) {
+                    const tabId = 'plugin-' + item.itemId;
+                    TAB_TITLES[tabId] = item.title;
+
+                    // 左侧菜单项（追加到"插件"分组内）
+                    const btn = document.createElement('button');
+                    btn.className = 'nav-tab';
+                    btn.dataset.tab = tabId;
+                    btn.setAttribute('onclick', `showTab('${tabId}')`);
+                    btn.innerHTML = `<svg viewBox="0 0 24 24">${PUZZLE_INNER}</svg><span>${item.title}</span>`;
+                    group.appendChild(btn);
+
+                    // 右侧内容页：iframe 展示插件页面（自动带上该插件第一台设备的 deviceId）
+                    let deviceId = '';
+                    try {
+                        const dr = await fetch('/devices', { headers: { 'Api-Key': 'default-api-key' } });
+                        const dd = await dr.json();
+                        const hit = (dd.data || []).find(d => d.Provider === item.pluginId);
+                        if (hit) deviceId = hit.DeviceID;
+                    } catch (e) { }
+
+                    const pane = document.createElement('div');
+                    pane.id = tabId;
+                    pane.className = 'tab-content';
+                    const src = `${location.origin}${item.url}?deviceId=${encodeURIComponent(deviceId)}` +
+                                `&apiKey=default-api-key`;
+                    pane.innerHTML = `<iframe src="${src}" scrolling="no"` +
+                        ` style="width:100%; min-height:320px; border:none; border-radius:10px; display:block; background:#fff;"></iframe>`;
+                    document.querySelector('.main-area').appendChild(pane);
+                    autoResizeIframe(pane.querySelector('iframe'), { min: 320 });
+                }
+            } catch (e) {
+                console.error('plugin menu load failed:', e);
+            }
+        }
+
+        loadPluginMenuItems();
 
         // 支持 ?tab=xxx 直达指定页面（如 WinForms 设置按钮跳转 ?tab=settings）
         const urlTab = new URLSearchParams(location.search).get('tab');

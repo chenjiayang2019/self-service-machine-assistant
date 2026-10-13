@@ -54,7 +54,7 @@ namespace ThisDLL.UI.Forms
         {
             try
             {
-                await _webView.EnsureCoreWebView2Async(null);
+                await EnsureWebViewAsync();
                 _webView.CoreWebView2.Navigate(_url);
                 _logger?.Info($"WebView2 initialized and navigating to: {_url}");
             }
@@ -65,6 +65,27 @@ namespace ThisDLL.UI.Forms
                 _allowClose = true;
                 this.Close();
             }
+        }
+
+        /// <summary>同 WebViewForm：固定 profile 优先，失败时换带进程后缀的独立 profile 重试；禁用 GPU 合成。</summary>
+        private async System.Threading.Tasks.Task EnsureWebViewAsync()
+        {
+            var options = new CoreWebView2EnvironmentOptions("--disable-gpu");
+            var fixedDir = System.IO.Path.Combine(AppContext.BaseDirectory, "WebView2UserData");
+            try
+            {
+                var env = await CoreWebView2Environment.CreateAsync(null, fixedDir, options);
+                await _webView.EnsureCoreWebView2Async(env);
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger?.Warning($"[Fullscreen] 固定 profile 初始化失败，改用独立 profile 重试：{ex.Message}");
+            }
+
+            var fallbackDir = System.IO.Path.Combine(AppContext.BaseDirectory, $"WebView2UserData-{Environment.ProcessId}");
+            var fallbackEnv = await CoreWebView2Environment.CreateAsync(null, fallbackDir, options);
+            await _webView.EnsureCoreWebView2Async(fallbackEnv);
         }
 
         private void FullscreenBrowserForm_FormClosing(object sender, FormClosingEventArgs e)

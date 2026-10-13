@@ -18,9 +18,11 @@ export default defineEventHandler(async (event) => {
   const total = stat.size
   const rangeHeader = getHeader(event, 'range')
 
-  setHeader(event, 'Accept-Ranges', 'bytes')
-  setHeader(event, 'Content-Type', 'application/zip')
-  setHeader(event, 'Content-Disposition', `attachment; filename="${name}"`)
+  setResponseHeaders(event, {
+    'Accept-Ranges': 'bytes',
+    'Content-Type': 'application/zip',
+    'Content-Disposition': `attachment; filename="${name}"`
+  })
 
   if (rangeHeader) {
     const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader)
@@ -28,16 +30,21 @@ export default defineEventHandler(async (event) => {
       const start = match[1] ? parseInt(match[1], 10) : 0
       const end = match[2] ? Math.min(parseInt(match[2], 10), total - 1) : total - 1
       if (start >= total || start > end) {
-        setHeader(event, 'Content-Range', `bytes */${total}`)
+        setResponseHeaders(event, { 'Content-Range': `bytes */${total}` })
         throw createError({ statusCode: 416, statusMessage: 'Range Not Satisfiable' })
       }
-      setHeader(event, 'Content-Range', `bytes ${start}-${end}/${total}`)
-      setHeader(event, 'Content-Length', String(end - start + 1))
+      setResponseHeaders(event, {
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Content-Length': String(end - start + 1)
+      })
       event.node.res.statusCode = 206
-      return sendStream(event, fs.createReadStream(filePath, { start, end }))
+      // h3 的 d.ts 使用 Node Readable 类型，而 Nitro 运行时实际接收 Web ReadableStream；
+      // 类型定义与运行时不匹配，此处为类型断言而非行为变更。
+      return sendStream(event, fs.createReadStream(filePath, { start, end }) as unknown as ReadableStream)
     }
   }
 
-  setHeader(event, 'Content-Length', String(total))
-  return sendStream(event, fs.createReadStream(filePath))
+  setResponseHeaders(event, { 'Content-Length': String(total) })
+  // 同 206 分支：h3 d.ts 与 Nitro 运行时的流类型不一致，属类型断言。
+  return sendStream(event, fs.createReadStream(filePath) as unknown as ReadableStream)
 })

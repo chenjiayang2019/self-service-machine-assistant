@@ -1,4 +1,8 @@
-import { compareSemver, createTask, type UpgradeTask } from '../../../utils/store'
+import { compareSemver, createTask, isValidSemver, type UpgradeTask } from '../../../utils/store'
+
+function fail(statusCode: number, message: string) {
+  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
+}
 
 // 发布升级任务：版本号 / 升级范围 / 升级时间窗
 export default defineEventHandler(async (event) => {
@@ -6,29 +10,53 @@ export default defineEventHandler(async (event) => {
   const version = String(body?.version ?? '').trim()
   const packageUrl = String(body?.packageUrl ?? '').trim()
 
-  if (!/^\d+\.\d+\.\d+/.test(version)) {
-    return { code: 400, message: 'version 需为语义化版本号（如 2.1.0）' }
+  if (!isValidSemver(version)) {
+    throw fail(400, 'version 需为有效的语义化版本号（如 2.1.0）')
   }
   if (!packageUrl) {
-    return { code: 400, message: 'packageUrl 不能为空（可先上传升级包）' }
+    throw fail(400, 'packageUrl 不能为空（可先上传升级包）')
   }
 
-  if (compareSemver(version, '0.0.0') === 0) {
-    return { code: 400, message: 'version 无效' }
+  if (compareSemver(version, '0.0.0') <= 0) {
+    throw fail(400, 'version 必须大于 0.0.0')
+  }
+
+  const minCurrentVersion = body?.minCurrentVersion ? String(body.minCurrentVersion).trim() : undefined
+  if (minCurrentVersion && !isValidSemver(minCurrentVersion)) {
+    throw fail(400, 'minCurrentVersion 需为有效的语义化版本号')
+  }
+  const sha256 = body?.sha256 ? String(body.sha256).toLowerCase().trim() : undefined
+  if (sha256 && !/^[a-f0-9]{64}$/.test(sha256)) {
+    throw fail(400, 'sha256 需为 64 位十六进制字符串')
   }
 
   const scopeType = ['all', 'deviceIds', 'groups'].includes(body?.scopeType) ? body.scopeType : 'all'
+  const deviceIds = Array.isArray(body?.deviceIds) ? body.deviceIds.map(String).filter(Boolean) : []
+  const groups = Array.isArray(body?.groups) ? body.groups.map(String).filter(Boolean) : []
+  if (scopeType === 'deviceIds' && deviceIds.length === 0) {
+    throw fail(400, '指定终端范围需要提供 deviceIds')
+  }
+  if (scopeType === 'groups' && groups.length === 0) {
+    throw fail(400, '分组范围需要提供 groups')
+  }
+  if (body?.windowStart && Number.isNaN(Date.parse(body.windowStart))) {
+    throw fail(400, 'windowStart 不是有效的时间')
+  }
+  if (body?.windowEnd && Number.isNaN(Date.parse(body.windowEnd))) {
+    throw fail(400, 'windowEnd 不是有效的时间')
+  }
+
   const task: UpgradeTask = {
     id: `UP${Date.now().toString().slice(-8)}${Math.floor(Math.random() * 90 + 10)}`,
     version,
     packageUrl,
-    sha256: body?.sha256 ? String(body.sha256).toLowerCase() : undefined,
+    sha256,
     size: body?.size ? Number(body.size) : undefined,
     scope: {
       type: scopeType,
-      deviceIds: Array.isArray(body?.deviceIds) ? body.deviceIds.map(String) : undefined,
-      groups: Array.isArray(body?.groups) ? body.groups.map(String) : undefined,
-      minCurrentVersion: body?.minCurrentVersion ? String(body.minCurrentVersion) : undefined
+      deviceIds: scopeType === 'deviceIds' ? deviceIds : undefined,
+      groups: scopeType === 'groups' ? groups : undefined,
+      minCurrentVersion
     },
     window: (body?.windowStart || body?.windowEnd)
       ? { start: body?.windowStart || undefined, end: body?.windowEnd || undefined }

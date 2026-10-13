@@ -1,0 +1,14 @@
+{
+  "id": "demo.sim",
+  "name": "模拟摄像头 (测试图案)",
+  "contractVersion": "1.0",
+  "assembly": "DemoSimProvider.dll",
+  "type": "ThisDLL.Camera.Plugins.DemoSim.DemoSimProvider",
+  "matchHardwareIds": [],
+  "settingsPage": "settings.html",
+  "menu": [
+    { "id": "sim-settings", "title": "模拟摄像头设置", "page": "settings.html", "order": 20 }
+  ],
+  "priority": 10,
+  "enabled": true
+}

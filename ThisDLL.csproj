@@ -22,6 +22,15 @@
 
   <ItemGroup>
     <ProjectReference Include="src\CameraAbstractions\ThisDLL.Camera.Abstractions.csproj" />
+    <!-- 仅纳入插件 restore/构建链；运行时从 plugins/ 目录以 ALC 隔离加载，禁止复制到主输出根目录 -->
+    <ProjectReference Include="plugins\cameras\uvc.dshow\UvcDshowProvider.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false" />
+    <ProjectReference Include="plugins\cameras\demo.sim\DemoSimProvider.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false" />
+    <!-- 独立更新进程：输出复制到主程序根目录（UpgradeService 从此目录唤起 ThisDLL.Updater.exe） -->
+    <ProjectReference Include="src\Updater\ThisDLL.Updater.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -56,5 +65,26 @@
     </None>
     <EmbeddedResource Include="resources\icon.ico" />
   </ItemGroup>
+
+  <!--
+    摄像头插件通过 ProjectReference 纳入主构建链，避免重复调用 MSBuild。
+    插件工程直接输出 DLL 到各自目录；这里只复制运行时资产，避免把源码和 csproj 带入输出目录。
+  -->
+  <Target Name="DeployCameraPlugins" AfterTargets="Build">
+    <ItemGroup>
+      <CameraPluginRuntimeFiles Include="plugins\cameras\**\*.dll" />
+      <CameraPluginRuntimeFiles Include="plugins\cameras\**\*.deps.json" />
+      <CameraPluginRuntimeFiles Include="plugins\cameras\**\*.runtimeconfig.json" />
+      <CameraPluginRuntimeFiles Include="plugins\cameras\**\manifest.json" />
+      <CameraPluginRuntimeFiles Include="plugins\cameras\**\config.json" />
+      <CameraPluginRuntimeFiles Include="plugins\cameras\**\settings.html" />
+      <!-- obj/bin 下同样存在 dll/deps 等文件名，必须排除，否则中间产物会混入部署目录 -->
+      <CameraPluginRuntimeFiles Remove="plugins\cameras\**\obj\**" />
+      <CameraPluginRuntimeFiles Remove="plugins\cameras\**\bin\**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CameraPluginRuntimeFiles)"
+          DestinationFiles="@(CameraPluginRuntimeFiles->'$(OutputPath)plugins\cameras\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

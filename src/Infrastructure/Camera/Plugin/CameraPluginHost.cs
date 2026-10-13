@@ -222,6 +222,140 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
             return false;
         }
 
+        /// <summary>
+        /// 按插件枚举全部物理设备（优先级序）。设备 ID 由主机拼为 "providerId::physicalId"，所见即可开。
+        /// </summary>
+        public IReadOnlyList<CameraDeviceDescriptor> EnumerateDevices()
+        {
+            var list = new List<CameraDeviceDescriptor>();
+            lock (_sync)
+            {
+                foreach (var plugin in _plugins)
+                {
+                    var probe = AcquireProbe(plugin.Manifest.Id);
+                    if (probe == null) continue;
+
+                    try
+                    {
+                        foreach (var d in probe.Enumerate())
+                        {
+                            list.Add(new CameraDeviceDescriptor
+                            {
+                                PhysicalId = d.PhysicalId,
+                                Name = d.Name,
+                                HardwareId = d.HardwareId,
+                                ProviderId = plugin.Manifest.Id
+                            });
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.Warning($"[PluginHost] 插件 {plugin.Manifest.Id} 枚举设备失败：{ex.Message}");
+                    }
+                }
+            }
+            return list;
+        }
+
+        /// <summary>获取插件声明的设置页 URL（未声明返回 null）</summary>
+        public string GetSettingsPage(string providerId)
+        {
+            lock (_sync)
+            {
+                var plugin = _plugins.FirstOrDefault(p =>
+                    string.Equals(p.Manifest.Id, providerId, StringComparison.OrdinalIgnoreCase));
+                if (plugin == null || string.IsNullOrWhiteSpace(plugin.Manifest.SettingsPage)) return null;
+                return $"/plugins/{plugin.Manifest.Id}/{plugin.Manifest.SettingsPage.TrimStart('/')}";
+            }
+        }
+
+        /// <summary>插件静态文件根路径（用于按插件提供文件服务）</summary>
+        public bool TryGetPluginFile(string providerId, string fileName, out string filePath)
+        {
+            filePath = null;
+            lock (_sync)
+            {
+                var plugin = _plugins.FirstOrDefault(p =>
+                    string.Equals(p.Manifest.Id, providerId, StringComparison.OrdinalIgnoreCase));
+                if (plugin == null) return false;
+            }
+
+            // 仅允许取插件目录内的文件名（防路径穿越）
+            if (string.IsNullOrWhiteSpace(fileName) || fileName.Contains("..") ||
+                fileName.Contains('/') || fileName.Contains('\\'))
+            {
+                return false;
+            }
+
+            var candidate = Path.Combine(PluginsRoot, providerId, fileName);
+            if (!File.Exists(candidate)) return false;
+            filePath = candidate;
+            return true;
+        }
+
+        /// <summary>合并所有插件注册的菜单项（按 order 排序），url 指向插件静态文件</summary>
+        public IReadOnlyList<object> GetMenuItems()
+        {
+            var items = new List<object>();
+            lock (_sync)
+            {
+                foreach (var plugin in _plugins)
+                {
+                    foreach (var m in plugin.Manifest.Menu ?? new List<CameraPluginMenuItemDecl>())
+                    {
+                        if (string.IsNullOrWhiteSpace(m?.Id) || string.IsNullOrWhiteSpace(m.Page)) continue;
+                        items.Add(new
+                        {
+                            pluginId = plugin.Manifest.Id,
+                            pluginName = plugin.Manifest.Name,
+                            itemId = $"{plugin.Manifest.Id}.{m.Id}",
+                            title = string.IsNullOrWhiteSpace(m.Title) ? m.Id : m.Title,
+                            order = m.Order,
+                            url = $"/plugins/{plugin.Manifest.Id}/{m.Page.TrimStart('/')}"
+                        });
+                    }
+                }
+            }
+            return items.OrderBy(i => i.GetType().GetProperty("order").GetValue(i)).ToList();
+        }
+
+        /// <summary>读取插件私有配置（plugins/cameras/{id}/config.json），不存在返回 null</summary>
+        public string GetPluginConfigJson(string providerId)
+        {
+            var path = GetPluginConfigPath(providerId);
+            return path != null && File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+
+        /// <summary>保存插件私有配置（仅允许已加载插件，固定写 config.json）</summary>
+        public void SavePluginConfigJson(string providerId, string json)
+        {
+            var path = GetPluginConfigPath(providerId);
+            if (path == null)
+            {
+                throw new InvalidOperationException($"Plugin not found: {providerId}");
+            }
+            File.WriteAllText(path, json);
+            _logger.Info($"[PluginHost] 插件 {providerId} 私有配置已更新");
+        }
+
+        private string GetPluginConfigPath(string providerId)
+        {
+            if (string.IsNullOrWhiteSpace(providerId) || providerId.Contains("..") ||
+                providerId.Contains('/') || providerId.Contains('\\'))
+            {
+                return null;
+            }
+
+            lock (_sync)
+            {
+                var exists = _plugins.Any(p =>
+                    string.Equals(p.Manifest.Id, providerId, StringComparison.OrdinalIgnoreCase));
+                if (!exists) return null;
+            }
+
+            return Path.Combine(PluginsRoot, providerId, "config.json");
+        }
+
         /// <summary>获取插件详情：清单信息 + 能力（分辨率/帧率/枚举支持）+ 枚举到的物理设备</summary>
         public object GetPluginDetail(string providerId)
         {
@@ -250,6 +384,9 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
                 priority = plugin.Manifest.Priority,
                 enabled = plugin.Manifest.Enabled,
                 matchHardwareIds = plugin.Manifest.MatchHardwareIds ?? Array.Empty<string>(),
+                settingsPage = string.IsNullOrWhiteSpace(plugin.Manifest.SettingsPage)
+                    ? null
+                    : $"/plugins/{plugin.Manifest.Id}/{plugin.Manifest.SettingsPage.TrimStart('/')}",
                 assembly = plugin.Manifest.Assembly,
                 type = plugin.Manifest.Type,
                 directory = plugin.Directory,

@@ -192,6 +192,7 @@ namespace ThisDLL.Infrastructure.Http
             _routeCache["GET:/upgrade/status"] = HandleUpgradeStatusAsync;
             _routeCache["POST:/upgrade/check-now"] = HandleUpgradeCheckNowAsync;
             _routeCache["GET:/camera/plugins"] = HandleCameraPluginsAsync;
+            _routeCache["GET:/camera/plugin-menu"] = HandleCameraPluginMenuAsync;
             _routeCache["POST:/camera/plugins/reload"] = HandleCameraPluginsReloadAsync;
             _routeCache["POST:/camera/plugins/open-folder"] = HandleCameraPluginsOpenFolderAsync;
             _routeCache["GET:/system/settings"] = HandleSystemSettingsGetAsync;
@@ -376,8 +377,32 @@ namespace ThisDLL.Infrastructure.Http
 
             if (context.Request.HttpMethod == "GET" && pathLower.StartsWith("camera/plugins/"))
             {
-                await HandleCameraPluginDetailAsync(context,
-                    Uri.UnescapeDataString(path.Substring("camera/plugins/".Length)));
+                var sub = path.Substring("camera/plugins/".Length);
+                if (sub.EndsWith("/config", StringComparison.OrdinalIgnoreCase))
+                {
+                    await HandlePluginConfigGetAsync(context,
+                        Uri.UnescapeDataString(sub.Substring(0, sub.Length - "/config".Length)));
+                }
+                else
+                {
+                    await HandleCameraPluginDetailAsync(context, Uri.UnescapeDataString(sub));
+                }
+                return true;
+            }
+
+            if (context.Request.HttpMethod == "POST" && pathLower.StartsWith("camera/plugins/") &&
+                pathLower.EndsWith("/config"))
+            {
+                var providerId = path.Substring("camera/plugins/".Length,
+                    path.Length - "camera/plugins/".Length - "/config".Length);
+                await HandlePluginConfigPostAsync(context, Uri.UnescapeDataString(providerId));
+                return true;
+            }
+
+            // 插件静态文件（设置页等）：GET plugins/{providerId}/{file}
+            if (context.Request.HttpMethod == "GET" && pathLower.StartsWith("plugins/"))
+            {
+                await HandlePluginFileAsync(context, path.Substring("plugins/".Length));
                 return true;
             }
 
@@ -423,23 +448,57 @@ namespace ThisDLL.Infrastructure.Http
 
         private async Task HandleDevicesRequestAsync(HttpListenerContext context, string path)
         {
-            if (_deviceManager == null)
+            var resultDevices = new List<DeviceInfo>();
+
+            // 插件引擎：设备以插件自己枚举的结果为准（DeviceID = providerId::physicalId，所见即可开）
+            if (_pluginHost != null)
+            {
+                foreach (var pd in _pluginHost.EnumerateDevices())
+                {
+                    var deviceId = $"{pd.ProviderId}::{pd.PhysicalId}";
+                    resultDevices.Add(new DeviceInfo
+                    {
+                        DeviceID = deviceId,
+                        Name = string.IsNullOrEmpty(pd.Name) ? deviceId : pd.Name,
+                        Status = "OK",
+                        ConnectionType = "Camera",
+                        HardwareID = pd.HardwareId,
+                        Description = pd.ProviderId,
+                        Provider = pd.ProviderId,
+                        SettingsPage = _pluginHost.GetSettingsPage(pd.ProviderId),
+                        IsEnabled = true
+                    });
+                }
+            }
+
+            // WMI 兜底：Legacy 引擎全量；插件引擎下去重（已被插件覆盖的设备不再重复列出）
+            if (_deviceManager != null)
+            {
+                var filteredDevices = FilterDevices(_deviceManager.GetAllDevices());
+                foreach (var device in filteredDevices)
+                {
+                    device.ConnectionType = NormalizeDeviceType(device.ConnectionType);
+
+                    if (_pluginHost != null && resultDevices.Any(p =>
+                            !string.IsNullOrEmpty(p.HardwareID) && !string.IsNullOrEmpty(device.DeviceID) &&
+                            (device.DeviceID.Equals(p.HardwareID, StringComparison.OrdinalIgnoreCase) ||
+                             device.DeviceID.StartsWith(p.HardwareID, StringComparison.OrdinalIgnoreCase))))
+                    {
+                        continue; // 已被插件设备覆盖
+                    }
+
+                    resultDevices.Add(device);
+                }
+            }
+            else if (_pluginHost == null)
             {
                 await SendJsonResponseAsync(context, HttpStatusCode.OK,
                     new { status = "success", data = new List<object>(), message = "Device manager not available" }, useCamelCase: false);
                 return;
             }
 
-            var allDevices = _deviceManager.GetAllDevices();
-            var filteredDevices = FilterDevices(allDevices);
-
-            foreach (var device in filteredDevices)
-            {
-                device.ConnectionType = NormalizeDeviceType(device.ConnectionType);
-            }
-
             await SendJsonResponseAsync(context, HttpStatusCode.OK,
-                new { status = "success", data = filteredDevices }, useCamelCase: false);
+                new { status = "success", data = resultDevices }, useCamelCase: false);
         }
 
         private async Task HandleDeviceStartAsync(HttpListenerContext context, string path)
@@ -753,6 +812,20 @@ namespace ThisDLL.Infrastructure.Http
                 new { status = "success", data = new { engine = "Plugin", loaded = _pluginHost.LoadedCount } });
         }
 
+        private async Task HandleCameraPluginMenuAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            var items = _pluginHost?.GetMenuItems() ?? Array.Empty<object>();
+            await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                new { status = "success", data = items });
+        }
+
         private async Task HandleCameraPluginsOpenFolderAsync(HttpListenerContext context, string path)
         {
             if (!ValidateApiKey(context.Request))
@@ -816,6 +889,126 @@ namespace ThisDLL.Infrastructure.Http
                 new { status = "success", data = detail });
         }
 
+        private async Task HandlePluginFileAsync(HttpListenerContext context, string path)
+        {
+            var slash = path.IndexOf('/');
+            if (slash <= 0 || slash >= path.Length - 1)
+            {
+                await SendNotFoundAsync(context, "Plugin file not found");
+                return;
+            }
+
+            var providerId = Uri.UnescapeDataString(path.Substring(0, slash));
+            var fileName = Uri.UnescapeDataString(path.Substring(slash + 1));
+
+            // 静态资源与 /stream/ 同级公开（本机 localhost 场景），不要求 Api-Key
+            if (_pluginHost == null ||
+                !_pluginHost.TryGetPluginFile(providerId, fileName, out var filePath))
+            {
+                await SendNotFoundAsync(context, $"Plugin file not found: {providerId}/{fileName}");
+                return;
+            }
+
+            try
+            {
+                var ext = Path.GetExtension(filePath).ToLowerInvariant();
+                var contentType = ext switch
+                {
+                    ".html" or ".htm" => "text/html; charset=utf-8",
+                    ".js" => "application/javascript; charset=utf-8",
+                    ".json" => "application/json; charset=utf-8",
+                    ".css" => "text/css; charset=utf-8",
+                    ".svg" => "image/svg+xml",
+                    ".png" => "image/png",
+                    ".jpg" or ".jpeg" => "image/jpeg",
+                    _ => "application/octet-stream"
+                };
+
+                var buffer = await File.ReadAllBytesAsync(filePath);
+                context.Response.ContentType = contentType;
+                context.Response.ContentLength64 = buffer.Length;
+                await context.Response.OutputStream.WriteAsync(buffer, 0, buffer.Length);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error($"[PluginFile] 读取插件文件失败：{providerId}/{fileName}", ex);
+            }
+            finally
+            {
+                SafeCloseResponse(context);
+            }
+        }
+
+        private async Task HandlePluginConfigGetAsync(HttpListenerContext context, string providerId)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            if (_pluginHost == null)
+            {
+                await SendBadRequestAsync(context, "Plugin engine disabled (CameraEngine != Plugin)");
+                return;
+            }
+
+            var json = _pluginHost.GetPluginConfigJson(providerId);
+            if (json == null)
+            {
+                // 未创建过私有配置：返回空对象，由插件设置页提供默认值
+                await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                    new { status = "success", data = new { } });
+                return;
+            }
+
+            await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                new { status = "success", data = System.Text.Json.JsonDocument.Parse(json).RootElement.Clone() });
+        }
+
+        private async Task HandlePluginConfigPostAsync(HttpListenerContext context, string providerId)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            if (_pluginHost == null)
+            {
+                await SendBadRequestAsync(context, "Plugin engine disabled (CameraEngine != Plugin)");
+                return;
+            }
+
+            try
+            {
+                var body = await ReadRequestBodyAsync(context);
+                using var doc = System.Text.Json.JsonDocument.Parse(body); // 校验 JSON 合法性
+                var pretty = System.Text.Json.JsonSerializer.Serialize(
+                    doc.RootElement.Clone(),
+                    new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+
+                _pluginHost.SavePluginConfigJson(providerId, pretty);
+                await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                    new { status = "success", message = "配置已保存，下一帧生效" });
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                await SendBadRequestAsync(context, "Invalid JSON format");
+            }
+            catch (InvalidOperationException ex)
+            {
+                await SendNotFoundAsync(context, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error($"[PluginConfig] 保存失败：{providerId}", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
         private async Task HandleSystemSettingsGetAsync(HttpListenerContext context, string path)
         {
             if (!ValidateApiKey(context.Request))
@@ -837,7 +1030,13 @@ namespace ThisDLL.Infrastructure.Http
                     autoOpenBrowser = _settings.AutoOpenBrowser,
                     isKioskMode = _settings.IsKioskMode,
                     kioskAddress = _settings.KioskAddress ?? "",
-                    deviceTypes = _settings.DeviceTypes ?? new List<string>()
+                    deviceTypes = _settings.DeviceTypes ?? new List<string>(),
+                    upgrade = new
+                    {
+                        enabled = _settings.Upgrade?.Enabled ?? false,
+                        checkIntervalMin = _settings.Upgrade?.CheckIntervalMin ?? 30,
+                        downloadSpeedLimitKBps = _settings.Upgrade?.DownloadSpeedLimitKBps ?? 0
+                    }
                 }
             });
         }
@@ -911,11 +1110,35 @@ namespace ThisDLL.Infrastructure.Http
                 _settings.KioskAddress = kioskAddress;
                 _settings.DeviceTypes = deviceTypes.Distinct().ToList();
 
+                // 远程升级配置（选填段，缺省保持不变；升级服务下一检测周期读取新值）
+                var upgradeChanged = false;
+                if (root.TryGetProperty("upgrade", out var upgradeEl) && upgradeEl.ValueKind == JsonValueKind.Object)
+                {
+                    _settings.Upgrade ??= new UpgradeSettings();
+                    if (upgradeEl.TryGetProperty("enabled", out var upEnabledEl))
+                    {
+                        _settings.Upgrade.Enabled = upEnabledEl.ValueKind == JsonValueKind.True;
+                        upgradeChanged = true;
+                    }
+                    if (upgradeEl.TryGetProperty("checkIntervalMin", out var upIntervalEl) &&
+                        upIntervalEl.TryGetInt32(out var upInterval) && upInterval >= 1 && upInterval <= 1440)
+                    {
+                        _settings.Upgrade.CheckIntervalMin = upInterval;
+                        upgradeChanged = true;
+                    }
+                    if (upgradeEl.TryGetProperty("downloadSpeedLimitKBps", out var upSpeedEl) &&
+                        upSpeedEl.TryGetInt32(out var upSpeed) && upSpeed >= 0 && upSpeed <= 102400)
+                    {
+                        _settings.Upgrade.DownloadSpeedLimitKBps = upSpeed;
+                        upgradeChanged = true;
+                    }
+                }
+
                 // 开机自启：写注册表并持久化
                 _settings.SetAutoStart(autoStart);
                 _settings.Save();
 
-                _logger.Info($"[Settings] 已通过管理控制台更新设置（portChanged={portChanged}, autoStart={autoStart}）");
+                _logger.Info($"[Settings] 已通过管理控制台更新设置（portChanged={portChanged}, autoStart={autoStart}, upgradeChanged={upgradeChanged}）");
 
                 await SendJsonResponseAsync(context, HttpStatusCode.OK, new
                 {
@@ -1139,6 +1362,12 @@ namespace ThisDLL.Infrastructure.Http
 
         private string DetermineDeviceType(string deviceId)
         {
+            // 插件引擎：直连格式（providerId::physicalId）或硬件 ID 能被插件路由 → Camera
+            if (_pluginHost != null && _pluginHost.TryResolveForDevice(deviceId, out _, out _))
+            {
+                return "Camera";
+            }
+
             var searchText = deviceId.ToLowerInvariant();
             
             if (_deviceManager != null)
