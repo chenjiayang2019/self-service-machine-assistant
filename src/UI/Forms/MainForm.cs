@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
+using ThisDLL.Core.Security;
 using ThisDLL.Core.Services;
+using ThisDLL.Core.Services.Upgrade;
 using ThisDLL.Infrastructure.Http;
 using ThisDLL.UI.Components;
+using Point = System.Drawing.Point;
 
 namespace ThisDLL.UI.Forms
 {
@@ -14,16 +17,20 @@ namespace ThisDLL.UI.Forms
         public HttpServer HttpServer { get; }
         public TrayIconManager TrayIconManager { get; }
 
+        private readonly ExitGuard _exitGuard;
+
         private RichTextBox logTextBox;
         private System.Windows.Forms.Timer logRefreshTimer;
         private const int MaxLogLines = 50;
 
-        public MainForm(Settings settings, Logger logger, HttpServer httpServer, TrayIconManager trayIconManager)
+        public MainForm(Settings settings, Logger logger, HttpServer httpServer, TrayIconManager trayIconManager,
+            ExitGuard exitGuard = null)
         {
             Settings = settings;
             Logger = logger;
             HttpServer = httpServer;
             TrayIconManager = trayIconManager;
+            _exitGuard = exitGuard;
 
             InitializeComponent();
             Settings.Load();
@@ -34,6 +41,8 @@ namespace ThisDLL.UI.Forms
             try
             {
                 HttpServer.Start();
+                // 升级后自检：若以 --post-upgrade-verify 启动，写自检通过标记并上报
+                UpgradeService.CompletePostUpgradeVerify(Settings, logger);
             }
             catch (Exception ex)
             {
@@ -116,12 +125,11 @@ namespace ThisDLL.UI.Forms
             var fullscreenButton = CreateButton("全屏访问", Color.FromArgb(40, 167, 69));
             fullscreenButton.Click += FullscreenButton_Click;
 
-            var apiDocButton = CreateButton("接口文档", Color.FromArgb(0, 123, 255));
-            apiDocButton.Click += ApiDocButton_Click;
-
-            var settingsButton = CreateButton("设置", Color.FromArgb(255, 193, 7));
+            // 设置按钮：使用 WebView 窗体展示 Web 管理控制台的设置页
+            var settingsButton = CreateButton("设置", Color.FromArgb(0, 123, 255));
             settingsButton.Click += SettingsButton_Click;
 
+            // 退出按钮：经 ExitGuard 统一授权后优雅退出
             var exitButton = CreateButton("退出", Color.FromArgb(220, 53, 69));
             exitButton.Click += ExitButton_Click;
 
@@ -133,8 +141,6 @@ namespace ThisDLL.UI.Forms
             };
 
             buttonLayout.Controls.Add(fullscreenButton);
-            buttonLayout.Controls.Add(new Control { Width = 10 });
-            buttonLayout.Controls.Add(apiDocButton);
             buttonLayout.Controls.Add(new Control { Width = 10 });
             buttonLayout.Controls.Add(settingsButton);
             buttonLayout.Controls.Add(new Control { Width = 10 });
@@ -301,20 +307,53 @@ namespace ThisDLL.UI.Forms
 
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing)
+            switch (e.CloseReason)
             {
-                e.Cancel = true;
-                this.Hide();
+                case CloseReason.UserClosing:
+                    // [X] / Alt+F4：仅最小化到托盘，不允许退出
+                    e.Cancel = true;
+                    this.Hide();
+                    return;
+
+                case CloseReason.WindowsShutDown:
+                    // 系统关机：允许优雅退出，不拦截
+                    Logger.Info($"[ExitGuard] 系统关机，允许退出（{e.CloseReason}）");
+                    CleanupForExit();
+                    return;
+
+                case CloseReason.TaskManagerClosing:
+                    // 任务管理器结束进程：尽力拦截并审计
+                    e.Cancel = true;
+                    Logger.Warning("[ExitGuard] 检测到任务管理器结束进程请求，已拦截");
+                    return;
+
+                case CloseReason.ApplicationExitCall:
+                    if (_exitGuard == null || _exitGuard.IsAuthorized)
+                    {
+                        CleanupForExit();
+                        return;
+                    }
+                    e.Cancel = true;
+                    Logger.Warning("[ExitGuard] 未授权的 Application.Exit 调用已被拦截");
+                    return;
+
+                default:
+                    if (_exitGuard == null || _exitGuard.IsAuthorized)
+                    {
+                        CleanupForExit();
+                        return;
+                    }
+                    e.Cancel = true;
+                    this.Hide();
+                    return;
             }
-            else
-            {
-                // 系统关机或任务管理器关闭时，彻底退出程序
-                logRefreshTimer?.Stop();
-                logRefreshTimer?.Dispose();
-                SaveWindowPosition();
-                TrayIconManager?.Dispose();
-                Application.Exit();
-            }
+        }
+
+        private void CleanupForExit()
+        {
+            logRefreshTimer?.Stop();
+            logRefreshTimer?.Dispose();
+            SaveWindowPosition();
         }
 
         private void LoadWindowPosition()
@@ -365,7 +404,7 @@ namespace ThisDLL.UI.Forms
         {
             try
             {
-                var fullscreenForm = new FullscreenBrowserForm(url, Logger);
+                var fullscreenForm = new FullscreenBrowserForm(url, Logger, _exitGuard);
                 fullscreenForm.Show();
                 Logger.Info($"Opened fullscreen browser: {url}");
             }
@@ -425,28 +464,31 @@ namespace ThisDLL.UI.Forms
             }
         }
 
-        private void ApiDocButton_Click(object sender, EventArgs e)
+        private void SettingsButton_Click(object sender, EventArgs e)
         {
             try
             {
-                var url = $"http://localhost:{Settings.HttpPort}/";
-                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                var url = $"http://localhost:{Settings.HttpPort}/?tab=settings";
+                var form = new WebViewForm("设置", url, Logger);
+                form.Show();
+                Logger.Info($"Opened settings via WebView: {url}");
             }
             catch (Exception ex)
             {
-                Logger.Error("Failed to open API documentation", ex);
+                Logger.Error("Failed to open settings WebView", ex);
+                MessageBox.Show($"打开设置窗口失败：\n{ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-        }
-
-        private void SettingsButton_Click(object sender, EventArgs e)
-        {
-            var settingsForm = new SettingsForm(Settings, Logger);
-            settingsForm.ShowDialog();
         }
 
         private void ExitButton_Click(object sender, EventArgs e)
         {
-            SaveWindowPosition();
+            // 恢复的直接退出入口：经 ExitGuard 统一授权后优雅退出
+            if (_exitGuard != null)
+            {
+                _exitGuard.AuthorizeAndShutdown("main-window-exit-button");
+                return;
+            }
+            CleanupForExit();
             Application.Exit();
         }
     }

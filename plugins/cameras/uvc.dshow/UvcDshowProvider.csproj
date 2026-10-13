@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0-windows</TargetFramework>
+    <AssemblyName>UvcDshowProvider</AssemblyName>
+    <RootNamespace>ThisDLL.Camera.Plugins.UvcDshow</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>NU1701;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenCvSharp4" Version="4.9.0.20240103" />
+    <PackageReference Include="System.Management" Version="6.0.0" />
+    <ProjectReference Include="..\..\..\src\CameraAbstractions\ThisDLL.Camera.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

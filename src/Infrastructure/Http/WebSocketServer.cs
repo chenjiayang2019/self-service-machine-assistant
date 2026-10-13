@@ -27,7 +27,7 @@ namespace ThisDLL.Infrastructure.Http
         private static readonly ConcurrentDictionary<string, DetectionWebSocketService> Clients = new();
         private static Timer _broadcastTimer;
         private static Timer _heartbeatTimer;
-        private static CameraDeviceHandler _cameraHandler;
+        private static ICameraHandler _cameraHandler;
         private static AppLogger _logger;
         private static long _totalMessagesSent;
         private static long _totalErrors;
@@ -48,7 +48,7 @@ namespace ThisDLL.Infrastructure.Http
 
         #region Static Methods
 
-        public static void Initialize(CameraDeviceHandler cameraHandler, AppLogger logger)
+        public static void Initialize(ICameraHandler cameraHandler, AppLogger logger)
         {
             _cameraHandler = cameraHandler ?? throw new ArgumentNullException(nameof(cameraHandler));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -363,7 +363,7 @@ namespace ThisDLL.Infrastructure.Http
 
         #region Constructor
 
-        public WebSocketServer(int httpPort, AppLogger logger, CameraDeviceHandler cameraHandler)
+        public WebSocketServer(int httpPort, AppLogger logger, ICameraHandler cameraHandler)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _port = httpPort + PortOffset;
@@ -371,7 +371,7 @@ namespace ThisDLL.Infrastructure.Http
             Initialize(cameraHandler);
         }
 
-        private void Initialize(CameraDeviceHandler cameraHandler)
+        private void Initialize(ICameraHandler cameraHandler)
         {
             DetectionWebSocketService.Initialize(cameraHandler, _logger);
 

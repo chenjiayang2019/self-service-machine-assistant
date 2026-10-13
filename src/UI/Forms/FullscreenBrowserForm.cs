@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Web.WebView2.Core;
+using ThisDLL.Core.Security;
 using ThisDLL.Core.Services;
 
 namespace ThisDLL.UI.Forms
@@ -11,12 +12,15 @@ namespace ThisDLL.UI.Forms
     {
         private readonly string _url;
         private readonly Logger _logger;
+        private readonly ExitGuard _exitGuard;
         private WebView2 _webView;
+        private bool _allowClose;
 
-        public FullscreenBrowserForm(string url, Logger logger)
+        public FullscreenBrowserForm(string url, Logger logger, ExitGuard exitGuard = null)
         {
             _url = url;
             _logger = logger;
+            _exitGuard = exitGuard;
             InitializeComponent();
         }
 
@@ -39,12 +43,7 @@ namespace ThisDLL.UI.Forms
             // 初始化 WebView2 并导航到指定 URL
             InitializeWebView();
 
-            // 双击退出全屏
-            this.DoubleClick += (s, e) => this.Close();
-
-            // ESC 键退出全屏
-            this.KeyPreview = true;
-            this.KeyDown += FullscreenBrowserForm_KeyDown;
+            // ESC / 双击 / Alt+F4 均不再关闭窗口（退出防护），由 FormClosing 统一拦截
 
             // 窗口关闭时释放资源
             this.FormClosing += FullscreenBrowserForm_FormClosing;
@@ -63,20 +62,25 @@ namespace ThisDLL.UI.Forms
             {
                 _logger?.Error("Failed to initialize WebView2", ex);
                 MessageBox.Show($"初始化浏览器失败：\n{ex.Message}\n\n请确保已安装 WebView2 运行时。", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                this.Close();
-            }
-        }
-
-        private void FullscreenBrowserForm_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.KeyCode == Keys.Escape)
-            {
+                _allowClose = true;
                 this.Close();
             }
         }
 
         private void FullscreenBrowserForm_FormClosing(object sender, FormClosingEventArgs e)
         {
+            var authorized = _allowClose ||
+                             (_exitGuard?.IsAuthorized ?? false) ||
+                             e.CloseReason == CloseReason.WindowsShutDown ||
+                             e.CloseReason == CloseReason.ApplicationExitCall;
+
+            if (!authorized)
+            {
+                e.Cancel = true;
+                _logger?.Warning($"[ExitGuard] 已拦截全屏窗口关闭请求（{e.CloseReason}）");
+                return;
+            }
+
             // 在窗口关闭前释放资源
             try
             {

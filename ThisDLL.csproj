@@ -6,6 +6,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <RootNamespace>ThisDLL</RootNamespace>
+    <Version>2.0.0</Version>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <NoWarn>NU1701</NoWarn>
     <SelfContained>false</SelfContained>
@@ -20,17 +21,27 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="src\CameraAbstractions\ThisDLL.Camera.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="src\GlobalUsings.cs" />
     <Compile Include="src\Core\Models\*.cs" />
     <Compile Include="src\Core\Models\CV\*.cs" />
     <Compile Include="src\Core\Services\*.cs" />
+    <Compile Include="src\Core\Services\Upgrade\*.cs" />
+    <Compile Include="src\Core\Security\*.cs" />
     <Compile Include="src\Core\Exceptions\*.cs" />
     <Compile Include="src\Infrastructure\Http\*.cs" />
     <Compile Include="src\Infrastructure\Handlers\*.cs" />
+    <Compile Include="src\Infrastructure\Reporting\*.cs" />
+    <Compile Include="src\Infrastructure\Reporting\Hardware\*.cs" />
     <Compile Include="src\Infrastructure\CV\*.cs" />
     <Compile Include="src\Infrastructure\CV\Interfaces\*.cs" />
     <Compile Include="src\Infrastructure\CV\Base\*.cs" />
     <Compile Include="src\Infrastructure\CV\Modules\*.cs" />
+    <Compile Include="src\Infrastructure\Camera\Engine\*.cs" />
+    <Compile Include="src\Infrastructure\Camera\Plugin\*.cs" />
     <Compile Include="src\Application\*.cs" />
     <Compile Include="src\UI\Forms\*.cs" />
     <Compile Include="src\UI\Components\*.cs" />

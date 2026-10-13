@@ -4,8 +4,12 @@ using System.Net;
 using System.Text;
 using System.Threading;
 using ThisDLL.Core.Services;
+using ThisDLL.Core.Services.Upgrade;
 using ThisDLL.Core.Models;
 using ThisDLL.Infrastructure.Handlers;
+using ThisDLL.Infrastructure.Reporting;
+using ThisDLL.Infrastructure.Camera.Engine;
+using ThisDLL.Infrastructure.Camera.Plugin;
 
 namespace ThisDLL.Infrastructure.Http
 {
@@ -69,6 +73,9 @@ namespace ThisDLL.Infrastructure.Http
         private readonly Logger _logger;
         private readonly DeviceManager _deviceManager;
         private readonly SystemInfoProvider _systemInfoProvider;
+        private readonly ServerConfigService _serverConfigService;
+        private StatusReportService _reportService;
+        private readonly UpgradeService _upgradeService;
         private readonly SemaphoreSlim _requestSemaphore;
         private readonly int _frameIntervalMs;
         private readonly Dictionary<string, IDeviceHandler> _deviceHandlers;
@@ -79,7 +86,8 @@ namespace ThisDLL.Infrastructure.Http
         private HttpListener _listener;
         private CancellationTokenSource _cts;
         private WebSocketServer _webSocketServer;
-        private CameraDeviceHandler _cameraHandler;
+        private ICameraHandler _cameraHandler;
+        private readonly CameraPluginHost _pluginHost;
         private bool _disposed;
         private long _totalRequests;
         private long _failedRequests;
@@ -91,11 +99,17 @@ namespace ThisDLL.Infrastructure.Http
 
         #region Constructor
 
-        public HttpServer(Settings settings, Logger logger, DeviceManager deviceManager)
+        public HttpServer(Settings settings, Logger logger, DeviceManager deviceManager,
+            ServerConfigService serverConfigService = null,
+            StatusReportService reportService = null,
+            UpgradeService upgradeService = null)
         {
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _deviceManager = deviceManager;
+            _serverConfigService = serverConfigService ?? new ServerConfigService(_settings, _logger);
+            _reportService = reportService;
+            _upgradeService = upgradeService;
             _systemInfoProvider = new SystemInfoProvider();
             _requestSemaphore = new SemaphoreSlim(MaxConcurrentRequests);
             _frameIntervalMs = 1000 / DefaultTargetFps;
@@ -105,16 +119,24 @@ namespace ThisDLL.Infrastructure.Http
 
             if (_deviceManager != null)
             {
-                _cameraHandler = new CameraDeviceHandler(
-                    _logger, _deviceManager,
-                    new Dictionary<string, VideoCapture>(),
-                    new Dictionary<string, Thread>(),
-                    new Dictionary<string, byte[]>(),
-                    new Dictionary<string, DateTime>(),
-                    new Dictionary<string, int>(),
-                    new Dictionary<string, StreamOptions>(),
-                    new object(),
-                    _settings.HttpPort);
+                // 摄像头引擎开关：Legacy（一期实现）| Plugin（二期插件化，settings.xml CameraEngine 切换）
+                ICameraHandler cameraHandler;
+                if (string.Equals(_settings.CameraEngine, "Plugin", StringComparison.OrdinalIgnoreCase))
+                {
+                    var pluginHost = new CameraPluginHost(_logger);
+                    pluginHost.Load();
+                    cameraHandler = new CameraPluginHandler(
+                        _logger, _deviceManager, pluginHost, _settings.HttpPort, _frameIntervalMs);
+                    _pluginHost = pluginHost;
+                    _logger.Info($"[Camera] Plugin engine enabled with {pluginHost.LoadedCount} plugin(s)");
+                }
+                else
+                {
+                    cameraHandler = new CameraDeviceHandler(_logger, _deviceManager, _settings.HttpPort, _frameIntervalMs);
+                    _pluginHost = null;
+                }
+
+                _cameraHandler = cameraHandler;
 
                 _deviceHandlers = new Dictionary<string, IDeviceHandler>
                 {
@@ -127,9 +149,26 @@ namespace ThisDLL.Infrastructure.Http
             {
                 _deviceHandlers = new Dictionary<string, IDeviceHandler>();
                 _webSocketServer = null;
+                _pluginHost = null;
             }
 
             InitializeRouteCache();
+        }
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>摄像头处理器（供状态上报等组件获取摄像头运行状态；Legacy 与 Plugin 引擎共用接口）</summary>
+        public ICameraHandler CameraHandler => _cameraHandler;
+
+        /// <summary>
+        /// 注入状态上报服务（程序集装配顺序：HttpServer 先构造并创建 CameraHandler，
+        /// StatusReportService 依赖 CameraHandler，构造完成后回调注入）。
+        /// </summary>
+        public void SetReportService(StatusReportService reportService)
+        {
+            _reportService = reportService;
         }
 
         #endregion
@@ -146,6 +185,17 @@ namespace ThisDLL.Infrastructure.Http
             _routeCache["GET:/system/info"] = HandleSystemInfoRequestAsync;
             _routeCache["GET:/system/logs"] = HandleSystemLogsRequestAsync;
             _routeCache["GET:/system/errors"] = HandleSystemErrorsRequestAsync;
+            _routeCache["GET:/system/server-config"] = HandleServerConfigGetAsync;
+            _routeCache["POST:/system/server-config/verify"] = HandleServerConfigVerifyAsync;
+            _routeCache["POST:/system/server-config"] = HandleServerConfigSaveAsync;
+            _routeCache["GET:/report/status"] = HandleReportStatusAsync;
+            _routeCache["GET:/upgrade/status"] = HandleUpgradeStatusAsync;
+            _routeCache["POST:/upgrade/check-now"] = HandleUpgradeCheckNowAsync;
+            _routeCache["GET:/camera/plugins"] = HandleCameraPluginsAsync;
+            _routeCache["POST:/camera/plugins/reload"] = HandleCameraPluginsReloadAsync;
+            _routeCache["POST:/camera/plugins/open-folder"] = HandleCameraPluginsOpenFolderAsync;
+            _routeCache["GET:/system/settings"] = HandleSystemSettingsGetAsync;
+            _routeCache["POST:/system/settings"] = HandleSystemSettingsSaveAsync;
         }
 
         #endregion
@@ -324,6 +374,13 @@ namespace ThisDLL.Infrastructure.Http
                 return true;
             }
 
+            if (context.Request.HttpMethod == "GET" && pathLower.StartsWith("camera/plugins/"))
+            {
+                await HandleCameraPluginDetailAsync(context,
+                    Uri.UnescapeDataString(path.Substring("camera/plugins/".Length)));
+                return true;
+            }
+
             if (pathLower.StartsWith("stream/"))
             {
                 await HandleStreamRequestAsync(context, path.Substring(7));
@@ -481,6 +538,402 @@ namespace ThisDLL.Infrastructure.Http
             catch (Exception ex)
             {
                 _logger.Error("Error stopping device", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
+        private async Task HandleServerConfigGetAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                new { status = "success", data = _serverConfigService.GetConfig() });
+        }
+
+        private async Task HandleServerConfigVerifyAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            try
+            {
+                var body = await ReadRequestBodyAsync(context);
+                string intranetUrl = null, extranetUrl = null;
+                if (!string.IsNullOrWhiteSpace(body))
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        intranetUrl = doc.RootElement.TryGetProperty("intranetUrl", out var i) ? i.GetString() : null;
+                        extranetUrl = doc.RootElement.TryGetProperty("extranetUrl", out var e) ? e.GetString() : null;
+                    }
+                }
+
+                var outcome = await _serverConfigService.VerifyAsync(intranetUrl, extranetUrl);
+
+                await SendJsonResponseAsync(context, HttpStatusCode.OK, new
+                {
+                    status = outcome.Passed ? "success" : "error",
+                    message = outcome.Message,
+                    data = new
+                    {
+                        passed = outcome.Passed,
+                        intranet = outcome.Intranet,
+                        extranet = outcome.Extranet,
+                        verifyToken = outcome.VerifyToken
+                    }
+                });
+            }
+            catch (JsonException)
+            {
+                await SendBadRequestAsync(context, "Invalid JSON format");
+            }
+            catch (Exception ex)
+            {
+                _logger.Error("[ServerConfig] Verify error", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
+        private async Task HandleServerConfigSaveAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            try
+            {
+                var body = await ReadRequestBodyAsync(context);
+                using var doc = JsonDocument.Parse(body);
+
+                var intranetUrl = doc.RootElement.TryGetProperty("intranetUrl", out var i) ? i.GetString() : null;
+                var extranetUrl = doc.RootElement.TryGetProperty("extranetUrl", out var e) ? e.GetString() : null;
+                var verifyToken = doc.RootElement.TryGetProperty("verifyToken", out var t) ? t.GetString() : null;
+
+                int? reportIntervalSec = null;
+                if (doc.RootElement.TryGetProperty("reportIntervalSec", out var ri) && ri.ValueKind == JsonValueKind.Number)
+                {
+                    reportIntervalSec = ri.GetInt32();
+                }
+
+                var (success, message) = _serverConfigService.Save(intranetUrl, extranetUrl, reportIntervalSec, verifyToken);
+
+                if (success)
+                {
+                    // 配置保存成功后立即触发一次上报（服务器地址/频率变更即时生效）
+                    _reportService?.TriggerNow();
+                }
+
+                await SendJsonResponseAsync(context, success ? HttpStatusCode.OK : HttpStatusCode.BadRequest,
+                    new { status = success ? "success" : "error", message });
+            }
+            catch (JsonException)
+            {
+                await SendBadRequestAsync(context, "Invalid JSON format");
+            }
+            catch (Exception ex)
+            {
+                _logger.Error("[ServerConfig] Save error", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
+        private async Task HandleReportStatusAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            if (_reportService == null)
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                    new { status = "success", data = new { enabled = false, reason = "report service not initialized" } });
+                return;
+            }
+
+            await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                new { status = "success", data = _reportService.GetStatus() });
+        }
+
+        private async Task HandleUpgradeStatusAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            if (_upgradeService == null)
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                    new { status = "success", data = new { phase = "idle", reason = "upgrade service not initialized" } });
+                return;
+            }
+
+            await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                new { status = "success", data = _upgradeService.GetStatus() });
+        }
+
+        private async Task HandleUpgradeCheckNowAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            if (_upgradeService == null)
+            {
+                await SendBadRequestAsync(context, "Upgrade service not initialized");
+                return;
+            }
+
+            _upgradeService.CheckNow();
+            await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                new { status = "success", message = "Version check triggered" });
+        }
+
+        private async Task HandleCameraPluginsAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            var engine = string.Equals(_settings.CameraEngine, "Plugin", StringComparison.OrdinalIgnoreCase)
+                ? "Plugin" : "Legacy";
+            await SendJsonResponseAsync(context, HttpStatusCode.OK, new
+            {
+                status = "success",
+                data = new
+                {
+                    engine,
+                    pluginsRoot = _pluginHost?.PluginsRoot,
+                    plugins = _pluginHost?.GetPluginInfos() ?? Array.Empty<CameraPluginInfo>()
+                }
+            });
+        }
+
+        private async Task HandleCameraPluginsReloadAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            if (_pluginHost == null)
+            {
+                await SendBadRequestAsync(context, "Plugin engine disabled (CameraEngine != Plugin)");
+                return;
+            }
+
+            _pluginHost.Reload();
+            await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                new { status = "success", data = new { engine = "Plugin", loaded = _pluginHost.LoadedCount } });
+        }
+
+        private async Task HandleCameraPluginsOpenFolderAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            try
+            {
+                // Legacy 模式下同样可用（便于先部署插件再切换引擎）
+                var dir = _pluginHost?.PluginsRoot
+                          ?? Path.Combine(AppContext.BaseDirectory, "plugins", "cameras");
+                Directory.CreateDirectory(dir);
+
+                System.Diagnostics.Process.Start("explorer.exe", dir);
+                _logger.Info($"[Camera] Opened plugin folder in Explorer: {dir}");
+
+                await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                    new { status = "success", data = new { path = dir } });
+            }
+            catch (Exception ex)
+            {
+                _logger.Error("[Camera] Open plugin folder failed", ex);
+                await SendJsonResponseAsync(context, HttpStatusCode.InternalServerError,
+                    new { status = "error", message = ex.Message });
+            }
+        }
+
+        private async Task HandleCameraPluginDetailAsync(HttpListenerContext context, string providerId)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            if (_pluginHost == null)
+            {
+                await SendBadRequestAsync(context, "Plugin engine disabled (CameraEngine != Plugin)");
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(providerId))
+            {
+                await SendBadRequestAsync(context, "providerId is required");
+                return;
+            }
+
+            var detail = _pluginHost.GetPluginDetail(providerId);
+            if (detail == null)
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.NotFound,
+                    new { status = "error", message = $"Plugin not found: {providerId}" });
+                return;
+            }
+
+            await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                new { status = "success", data = detail });
+        }
+
+        private async Task HandleSystemSettingsGetAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            await SendJsonResponseAsync(context, HttpStatusCode.OK, new
+            {
+                status = "success",
+                data = new
+                {
+                    httpPort = _settings.HttpPort,
+                    apiKey = _settings.ApiKey,
+                    enableCors = _settings.EnableCors,
+                    autoStart = _settings.AutoStart,
+                    autoOpenBrowser = _settings.AutoOpenBrowser,
+                    isKioskMode = _settings.IsKioskMode,
+                    kioskAddress = _settings.KioskAddress ?? "",
+                    deviceTypes = _settings.DeviceTypes ?? new List<string>()
+                }
+            });
+        }
+
+        private async Task HandleSystemSettingsSaveAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            try
+            {
+                var body = await ReadRequestBodyAsync(context);
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+
+                if (!root.TryGetProperty("httpPort", out var portEl) || !portEl.TryGetInt32(out var httpPort) ||
+                    httpPort < 1 || httpPort > 65535)
+                {
+                    await SendBadRequestAsync(context, "httpPort 需为 1~65535 的整数");
+                    return;
+                }
+
+                var apiKey = root.TryGetProperty("apiKey", out var keyEl) ? keyEl.GetString() : null;
+                if (string.IsNullOrWhiteSpace(apiKey))
+                {
+                    await SendBadRequestAsync(context, "apiKey 不能为空");
+                    return;
+                }
+
+                var isKioskMode = root.TryGetProperty("isKioskMode", out var kioskEl) && kioskEl.ValueKind == JsonValueKind.True;
+                var kioskAddress = root.TryGetProperty("kioskAddress", out var addrEl) ? (addrEl.GetString() ?? "").Trim() : "";
+                if (isKioskMode)
+                {
+                    if (string.IsNullOrEmpty(kioskAddress) ||
+                        !Uri.TryCreate(kioskAddress.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? kioskAddress : "http://" + kioskAddress,
+                            UriKind.Absolute, out var uri) ||
+                        (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                    {
+                        await SendBadRequestAsync(context, "启用全屏访问时，kioskAddress 需为有效的 http/https 地址");
+                        return;
+                    }
+                }
+
+                var deviceTypes = new List<string>();
+                if (root.TryGetProperty("deviceTypes", out var typesEl) && typesEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var t in typesEl.EnumerateArray())
+                    {
+                        var v = t.GetString();
+                        if (!string.IsNullOrWhiteSpace(v)) deviceTypes.Add(v);
+                    }
+                }
+                if (deviceTypes.Count == 0)
+                {
+                    await SendBadRequestAsync(context, "请至少选择一个设备类型");
+                    return;
+                }
+
+                var portChanged = httpPort != _settings.HttpPort;
+                var autoStart = root.TryGetProperty("autoStart", out var asEl) && asEl.ValueKind == JsonValueKind.True;
+
+                _settings.HttpPort = httpPort;
+                _settings.ApiKey = apiKey;
+                if (root.TryGetProperty("enableCors", out var corsEl)) _settings.EnableCors = corsEl.ValueKind == JsonValueKind.True;
+                if (root.TryGetProperty("autoOpenBrowser", out var aobEl)) _settings.AutoOpenBrowser = aobEl.ValueKind == JsonValueKind.True;
+                _settings.IsKioskMode = isKioskMode;
+                _settings.KioskAddress = kioskAddress;
+                _settings.DeviceTypes = deviceTypes.Distinct().ToList();
+
+                // 开机自启：写注册表并持久化
+                _settings.SetAutoStart(autoStart);
+                _settings.Save();
+
+                _logger.Info($"[Settings] 已通过管理控制台更新设置（portChanged={portChanged}, autoStart={autoStart}）");
+
+                await SendJsonResponseAsync(context, HttpStatusCode.OK, new
+                {
+                    status = "success",
+                    data = new
+                    {
+                        restartRequired = portChanged,
+                        message = portChanged ? "已保存。HTTP 端口修改将在重启程序后生效。" : "已保存并生效。"
+                    }
+                });
+            }
+            catch (JsonException)
+            {
+                await SendBadRequestAsync(context, "Invalid JSON format");
+            }
+            catch (Exception ex)
+            {
+                _logger.Error("[Settings] Save error", ex);
                 await SendInternalErrorAsync(context);
             }
         }

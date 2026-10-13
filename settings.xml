@@ -7,11 +7,35 @@
   <AutoOpenBrowser>false</AutoOpenBrowser>
   <WindowWidth>700</WindowWidth>
   <WindowHeight>579</WindowHeight>
-  <WindowX>610</WindowX>
-  <WindowY>250</WindowY>
+  <WindowX>1090</WindowX>
+  <WindowY>610</WindowY>
   <DeviceTypes>
     <string>摄像头</string>
   </DeviceTypes>
   <IsKioskMode>false</IsKioskMode>
   <KioskAddress>http://localhost:8080</KioskAddress>
+  <CameraEngine>Plugin</CameraEngine>
+  <ServerConfig>
+    <IntranetUrl />
+    <ExtranetUrl />
+    <Channel>auto</Channel>
+  </ServerConfig>
+  <Reporting>
+    <Enabled>false</Enabled>
+    <IntervalSec>60</IntervalSec>
+    <TimeoutMs>5000</TimeoutMs>
+    <OfflineQueueMax>1000</OfflineQueueMax>
+  </Reporting>
+  <Upgrade>
+    <Enabled>false</Enabled>
+    <CheckIntervalMin>30</CheckIntervalMin>
+    <DownloadSpeedLimitKBps>0</DownloadSpeedLimitKBps>
+  </Upgrade>
+  <Security>
+    <ExitGestureCount>5</ExitGestureCount>
+    <ExitGestureWindowMs>3000</ExitGestureWindowMs>
+    <AdminPasswordHash />
+    <MaxPasswordAttempts>5</MaxPasswordAttempts>
+    <LockoutMinutes>10</LockoutMinutes>
+  </Security>
 </Settings>

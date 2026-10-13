@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using ThisDLL.Core.Security;
 using ThisDLL.Core.Services;
 using ThisDLL.UI.Forms;
 
@@ -11,12 +12,14 @@ namespace ThisDLL.UI.Components
         private readonly ContextMenuStrip _contextMenu;
         private readonly Func<MainForm> _mainFormFactory;
         private readonly Logger _logger;
+        private readonly ExitGuard _exitGuard;
         private MainForm _mainForm;
 
-        public TrayIconManager(Func<MainForm> mainFormFactory, Logger logger)
+        public TrayIconManager(Func<MainForm> mainFormFactory, Logger logger, ExitGuard exitGuard = null)
         {
             _mainFormFactory = mainFormFactory;
             _logger = logger;
+            _exitGuard = exitGuard;
 
             Icon icon;
             try
@@ -45,7 +48,6 @@ namespace ThisDLL.UI.Components
 
             _contextMenu = new ContextMenuStrip();
             _contextMenu.Items.Add("显示主窗口", null, ShowMainWindow);
-            _contextMenu.Items.Add("设置", null, OpenSettings);
             _contextMenu.Items.Add("退出", null, ExitApplication);
 
             _trayIcon.ContextMenuStrip = _contextMenu;
@@ -86,19 +88,17 @@ namespace ThisDLL.UI.Components
             _logger.Info("Main window shown from tray");
         }
 
-        private void OpenSettings(object sender, EventArgs e)
-        {
-            var form = GetMainForm();
-            var settingsForm = new SettingsForm(form.Settings, _logger);
-            settingsForm.ShowDialog();
-            _logger.Info("Settings window opened from tray");
-        }
-
         private void ExitApplication(object sender, EventArgs e)
         {
+            _logger.Info("[ExitGuard] 托盘菜单请求退出");
             _trayIcon.Visible = false;
+
+            if (_exitGuard != null)
+            {
+                _exitGuard.AuthorizeAndShutdown("tray-menu");
+                return;
+            }
             Application.Exit();
-            _logger.Info("Application exited from tray");
         }
 
         public void Dispose()

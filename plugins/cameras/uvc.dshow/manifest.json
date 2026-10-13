@@ -1,0 +1,10 @@
+{
+  "id": "uvc.dshow",
+  "name": "USB UVC 摄像头 (DirectShow)",
+  "contractVersion": "1.0",
+  "assembly": "UvcDshowProvider.dll",
+  "type": "ThisDLL.Camera.Plugins.UvcDshow.UvcDshowProvider",
+  "matchHardwareIds": ["USB\\*"],
+  "priority": 100,
+  "enabled": true
+}
