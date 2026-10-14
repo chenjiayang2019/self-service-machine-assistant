@@ -1,5 +1,6 @@
 <script setup lang="ts">
-const { data, refresh } = await useFetch<any>('/api/admin/devices', { default: () => null })
+const { $api } = useNuxtApp()
+const { data, refresh } = await useFetch<any>('/api/admin/devices', { default: () => null, $fetch: $api })
 
 useHead({ title: '概览 - 自助机后台管理系统' })
 

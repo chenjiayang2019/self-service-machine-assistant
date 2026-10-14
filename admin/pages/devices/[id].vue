@@ -1,7 +1,8 @@
 <script setup lang="ts">
 const route = useRoute()
+const { $api } = useNuxtApp()
 const deviceId = computed(() => String(route.params.id))
-const { data, refresh } = await useFetch<any>(() => `/api/admin/devices/${deviceId.value}`, { default: () => null })
+const { data, refresh } = await useFetch<any>(() => `/api/admin/devices/${deviceId.value}`, { default: () => null, $fetch: $api })
 
 useHead({ title: '设备详情 - 自助机后台管理系统' })
 

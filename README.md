@@ -7,6 +7,7 @@
 - [打包部署](#打包部署)
 - [代码接口](#代码接口)
 - [配置说明](#配置说明)
+- [后台管理系统（admin）](#后台管理系统admin)
 - [常见问题](#常见问题)
 
 ---
@@ -651,6 +652,44 @@ var base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(deviceId))
     .Replace("+", "-")
     .Replace("/", "_");
 ```
+
+---
+
+## 后台管理系统（admin）
+
+自助机集群的后台管理系统（Nuxt 3 + SQLite），提供设备台账、状态总览与**远程升级发布**（终端定时检测 → 下载 → 窗口期内经独立 Updater 进程应用，失败自动回滚）。
+
+### 启动
+
+```bash
+cd admin
+npm install
+npm run build
+node .output/server/index.mjs   # 默认 :3000
+```
+
+### 管理令牌（鉴权）
+
+`/api/admin/*` 接口全部要求 `Authorization: Bearer <token>`：
+
+- **首次启动自动生成**随机令牌并写入 `admin/data/admin-token`（同时打印在服务日志）；
+- 也可用环境变量 `NUXT_ADMIN_TOKEN` 覆盖（容器/CI 部署）；
+- 浏览器打开任意页面会跳转登录页，输入令牌即可（存 cookie，12 小时有效）；
+- 终端侧接口（`/api/terminal/*`）与健康检查（`/api/health`）不鉴权，保持终端协议兼容。
+
+### 数据文件
+
+| 路径 | 内容 |
+|------|------|
+| `admin/data/admin.db` | SQLite 主库（设备、上报历史、升级任务） |
+| `admin/data/admin-token` | 管理令牌（自动生成，请妥善保管） |
+| `admin/data/packages/` | 已上传的升级包（.zip） |
+
+### 发布升级
+
+1. 升级管理页上传 zip 包（≤512 MiB，自动计算 SHA-256）；
+2. 填写语义化版本号、升级范围（全部/指定终端/分组）、可选时间窗与最低可升级版本；
+3. 发布后终端按检测周期拉取，**取范围内可用的最高版本**；到达时间窗（或勾选紧急强更）后应用。
 
 ---
 

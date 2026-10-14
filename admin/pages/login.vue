@@ -1,0 +1,114 @@
+<script setup lang="ts">
+useHead({ title: '登录 - 自助机后台管理系统' })
+definePageMeta({ layout: false })
+
+const route = useRoute()
+const token = ref('')
+const loading = ref(false)
+const message = ref('')
+const messageOk = ref(false)
+
+async function onSubmit() {
+    const value = token.value.trim()
+    if (!value) {
+        message.value = '请输入管理令牌'
+        messageOk.value = false
+        return
+    }
+    loading.value = true
+    message.value = ''
+    try {
+        // 用一次真实请求验证令牌（任务列表接口最轻量）
+        await $fetch('/api/admin/upgrade/tasks', {
+            headers: { Authorization: `Bearer ${value}` }
+        })
+        useCookie('adminToken', { sameSite: 'strict', maxAge: 60 * 60 * 12 }).value = value
+        const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+        await navigateTo(redirect)
+    } catch (err: any) {
+        message.value = err?.data?.message ?? err?.message ?? '登录失败'
+        messageOk.value = false
+    } finally {
+        loading.value = false
+    }
+}
+</script>
+
+<template>
+  <div class="login-page">
+    <form class="login-card" @submit.prevent="onSubmit">
+      <h1>自助机后台管理系统</h1>
+      <p class="sub">请输入管理令牌（位于服务器 <span class="mono">data/admin-token</span> 文件）</p>
+      <input v-model="token" type="password" placeholder="管理令牌" autocomplete="current-password" />
+      <button type="submit" :disabled="loading">{{ loading ? '验证中...' : '登录' }}</button>
+      <span v-if="message" class="msg" :class="{ ok: messageOk }">{{ message }}</span>
+    </form>
+  </div>
+</template>
+
+<style scoped>
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f6f8;
+}
+
+.login-card {
+  width: 360px;
+  padding: 32px;
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-card h1 {
+  font-size: 18px;
+  margin: 0;
+}
+
+.sub {
+  font-size: 12px;
+  color: #767676;
+  margin: 0;
+}
+
+.mono {
+  font-family: monospace;
+}
+
+input {
+  padding: 10px 12px;
+  border: 1px solid #d0d0d0;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+button {
+  padding: 10px;
+  border: none;
+  border-radius: 6px;
+  background: #0067c0;
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.msg {
+  font-size: 12px;
+  color: #d13438;
+}
+
+.msg.ok {
+  color: #0f7b0f;
+}
+</style>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 useHead({ title: '升级管理 - 自助机后台管理系统' })
 
-const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/admin/upgrade/tasks', { default: () => null })
+const { $api } = useNuxtApp()
+const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/admin/upgrade/tasks', { default: () => null, $fetch: $api })
 
 const form = reactive({
   version: '',
@@ -32,7 +33,7 @@ async function onUploadFile(e: Event) {
   try {
     const fd = new FormData()
     fd.append('file', file)
-    const res = await $fetch<any>('/api/admin/upgrade/upload', { method: 'POST', body: fd })
+    const res = await $api<any>('/api/admin/upgrade/upload', { method: 'POST', body: fd })
     if (res.code === 0) {
       form.packageUrl = res.data.packageUrl
       form.sha256 = res.data.sha256
@@ -57,7 +58,7 @@ async function publish() {
   publishing.value = true
   message.value = ''
   try {
-    const res = await $fetch<any>('/api/admin/upgrade/publish', {
+    const res = await $api<any>('/api/admin/upgrade/publish', {
       method: 'POST',
       body: {
         version: form.version,
