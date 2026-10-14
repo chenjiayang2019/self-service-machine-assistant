@@ -946,7 +946,7 @@
 
                 // 获取当前配置
                 const getRes = await fetch(`/stream/options/${deviceIdBase64}`, {
-                headers: { 'Api-Key': 'default-api-key' }
+                headers: { 'Api-Key': API_KEY }
                 });
                 const config = await getRes.json();
 
@@ -954,7 +954,7 @@
                 await fetch(`/stream/options/${deviceIdBase64}`, {
                 method: 'POST',
                 headers: {
-                'Api-Key': 'default-api-key',
+                'Api-Key': API_KEY,
                 'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
@@ -1095,7 +1095,7 @@
                         // }
                         //
                         // 示例:
-                        // fetch('/system/info?name=userName|memoryInfo', { headers: { 'Api-Key': 'default-api-key' } })
+                        // fetch('/system/info?name=userName|memoryInfo', { headers: { 'Api-Key': API_KEY } })
                         // .then(r => r.json())
                         // .then(d => console.log(d));</div>
                 </div>
@@ -1129,6 +1129,12 @@
     </div>
 
     <script>
+        // 管理 API 密钥：由服务端将 __INJECT_API_KEY__ 占位符替换为 settings.xml 中的真实密钥
+        // （未替换时为空串，接口将返回 401，避免回落硬编码默认密钥）
+        window.__ADMIN_API_KEY__ = '__INJECT_API_KEY__';
+        const API_KEY = window.__ADMIN_API_KEY__ || '';
+        const authHeaders = () => ({ 'Api-Key': API_KEY });
+
         let currentDeviceId = null;
         let isStarting = false;
         let isStopping = false;
@@ -1225,13 +1231,13 @@
             if (!block || !frame) return;
 
             try {
-                const res = await fetch('/devices', { headers: { 'Api-Key': 'default-api-key' } });
+                const res = await fetch('/devices', { headers: { 'Api-Key': API_KEY } });
                 const data = await res.json();
                 const target = (data.data || []).find(d => d.SettingsPage);
                 if (target && target.SettingsPage) {
                     const src = `${location.origin}${target.SettingsPage}` +
                                 `?deviceId=${encodeURIComponent(target.DeviceID)}` +
-                                `&deviceName=${encodeURIComponent(target.Name || '')}&apiKey=default-api-key`;
+                                `&deviceName=${encodeURIComponent(target.Name || '')}&apiKey=${encodeURIComponent(API_KEY)}`;
                     if (!frame.src.endsWith(src)) frame.src = src;
                     block.style.display = '';
                     autoResizeIframe(frame, { min: 240 });
@@ -1246,7 +1252,7 @@
 
         async function loadDevices() {
             try {
-                const res = await fetch('/devices', { headers: { 'Api-Key': 'default-api-key' } });
+                const res = await fetch('/devices', { headers: { 'Api-Key': API_KEY } });
                 const data = await res.json();
                 const container = document.getElementById('deviceListContainer');
                 const select = document.getElementById('cameraSelect');
@@ -1321,7 +1327,7 @@
             try {
                 const res = await fetch('/device/start', {
                     method: 'POST',
-                    headers: { 'Api-Key': 'default-api-key', 'Content-Type': 'application/json' },
+                    headers: { 'Api-Key': API_KEY, 'Content-Type': 'application/json' },
                     body: JSON.stringify({ deviceId })
                 });
                 const data = await res.json();
@@ -1362,7 +1368,7 @@
             try {
                 await fetch('/device/stop', {
                     method: 'POST',
-                    headers: { 'Api-Key': 'default-api-key', 'Content-Type': 'application/json' },
+                    headers: { 'Api-Key': API_KEY, 'Content-Type': 'application/json' },
                     body: JSON.stringify({ deviceId: currentDeviceId })
                 });
                 document.getElementById('liveStream').src = '';
@@ -1481,7 +1487,7 @@
 
             try {
                 const res = await fetch(`/stream/detection/${btoa(currentDeviceId).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`, {
-                    headers: { 'Api-Key': 'default-api-key' }
+                    headers: { 'Api-Key': API_KEY }
                 });
                 const data = await res.json();
                 if (data.status === 'success' && data.data) {
@@ -1601,7 +1607,7 @@
 
         async function loadServerConfig() {
             try {
-                const res = await fetch('/system/server-config', { headers: { 'Api-Key': 'default-api-key' } });
+                const res = await fetch('/system/server-config', { headers: { 'Api-Key': API_KEY } });
                 const data = await res.json();
                 if (data.status === 'success' && data.data) {
                     document.getElementById('intranetUrl').value = data.data.intranetUrl || '';
@@ -1623,7 +1629,7 @@
             try {
                 const res = await fetch('/system/server-config/verify', {
                     method: 'POST',
-                    headers: { 'Api-Key': 'default-api-key', 'Content-Type': 'application/json' },
+                    headers: { 'Api-Key': API_KEY, 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         intranetUrl: document.getElementById('intranetUrl').value.trim(),
                         extranetUrl: document.getElementById('extranetUrl').value.trim()
@@ -1658,7 +1664,7 @@
             try {
                 const res = await fetch('/system/server-config', {
                     method: 'POST',
-                    headers: { 'Api-Key': 'default-api-key', 'Content-Type': 'application/json' },
+                    headers: { 'Api-Key': API_KEY, 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         intranetUrl: document.getElementById('intranetUrl').value.trim(),
                         extranetUrl: document.getElementById('extranetUrl').value.trim(),
@@ -1702,7 +1708,7 @@
         async function loadPlugins() {
             const body = document.getElementById('pluginsBody');
             try {
-                const res = await fetch('/camera/plugins', { headers: { 'Api-Key': 'default-api-key' } });
+                const res = await fetch('/camera/plugins', { headers: { 'Api-Key': API_KEY } });
                 const data = await res.json();
                 if (data.status !== 'success') throw new Error(data.message || '加载失败');
 
@@ -1748,7 +1754,7 @@
             try {
                 const res = await fetch('/camera/plugins/reload', {
                     method: 'POST',
-                    headers: { 'Api-Key': 'default-api-key' }
+                    headers: { 'Api-Key': API_KEY }
                 });
                 const data = await res.json();
                 if (data.status === 'success') {
@@ -1824,7 +1830,7 @@
             const body = document.getElementById('upgradeStatusBody');
             if (!body) return;
             try {
-                const res = await fetch('/upgrade/status', { headers: { 'Api-Key': 'default-api-key' } });
+                const res = await fetch('/upgrade/status', { headers: { 'Api-Key': API_KEY } });
                 const data = await res.json();
                 if (data.status !== 'success') throw new Error(data.message || '加载失败');
                 renderUpgradeStatus(data.data);
@@ -1866,7 +1872,7 @@
             try {
                 const res = await fetch('/upgrade/check-now', {
                     method: 'POST',
-                    headers: { 'Api-Key': 'default-api-key' }
+                    headers: { 'Api-Key': API_KEY }
                 });
                 const data = await res.json();
                 if (data.status !== 'success') throw new Error(data.message || '触发失败');
@@ -1884,7 +1890,7 @@
 
         async function loadUpgradeSettings() {
             try {
-                const res = await fetch('/system/settings', { headers: { 'Api-Key': 'default-api-key' } });
+                const res = await fetch('/system/settings', { headers: { 'Api-Key': API_KEY } });
                 const data = await res.json();
                 if (data.status !== 'success') throw new Error(data.message || '加载失败');
                 const u = data.data.upgrade || {};
@@ -1906,7 +1912,7 @@
             msg.textContent = '';
             try {
                 // 与系统设置共用保存接口，需携带其余必填字段（取当前已加载值）
-                const res0 = await fetch('/system/settings', { headers: { 'Api-Key': 'default-api-key' } });
+                const res0 = await fetch('/system/settings', { headers: { 'Api-Key': API_KEY } });
                 const cur = (await res0.json()).data;
                 const payload = {
                     httpPort: cur.httpPort,
@@ -1933,7 +1939,7 @@
                 }
                 const res = await fetch('/system/settings', {
                     method: 'POST',
-                    headers: { 'Api-Key': 'default-api-key', 'Content-Type': 'application/json' },
+                    headers: { 'Api-Key': API_KEY, 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
                 });
                 const data = await res.json();
@@ -1951,7 +1957,7 @@
 
         async function loadSystemSettings() {
             try {
-                const res = await fetch('/system/settings', { headers: { 'Api-Key': 'default-api-key' } });
+                const res = await fetch('/system/settings', { headers: { 'Api-Key': API_KEY } });
                 const data = await res.json();
                 if (data.status !== 'success') throw new Error(data.message || '加载失败');
                 const d = data.data;
@@ -1991,7 +1997,7 @@
                 };
                 const res = await fetch('/system/settings', {
                     method: 'POST',
-                    headers: { 'Api-Key': 'default-api-key', 'Content-Type': 'application/json' },
+                    headers: { 'Api-Key': API_KEY, 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
                 });
                 const data = await res.json();
@@ -2033,7 +2039,7 @@
 
             try {
                 const res = await fetch('/camera/plugins/' + encodeURIComponent(id), {
-                    headers: { 'Api-Key': 'default-api-key' }
+                    headers: { 'Api-Key': API_KEY }
                 });
                 const data = await res.json();
                 if (data.status !== 'success') throw new Error(data.message || '加载失败');
@@ -2078,7 +2084,7 @@
             try {
                 const res = await fetch('/camera/plugins/open-folder', {
                     method: 'POST',
-                    headers: { 'Api-Key': 'default-api-key' }
+                    headers: { 'Api-Key': API_KEY }
                 });
                 const data = await res.json();
                 if (data.status !== 'success') throw new Error(data.message || '打开失败');
@@ -2096,7 +2102,7 @@
         // 插件菜单：读取各插件 manifest.menu 声明，动态注册左侧菜单项（右侧 iframe 展示插件页面）
         async function loadPluginMenuItems() {
             try {
-                const res = await fetch('/camera/plugin-menu', { headers: { 'Api-Key': 'default-api-key' } });
+                const res = await fetch('/camera/plugin-menu', { headers: { 'Api-Key': API_KEY } });
                 const data = await res.json();
                 if (data.status !== 'success') return;
 
@@ -2118,7 +2124,7 @@
                     // 右侧内容页：iframe 展示插件页面（自动带上该插件第一台设备的 deviceId）
                     let deviceId = '';
                     try {
-                        const dr = await fetch('/devices', { headers: { 'Api-Key': 'default-api-key' } });
+                        const dr = await fetch('/devices', { headers: { 'Api-Key': API_KEY } });
                         const dd = await dr.json();
                         const hit = (dd.data || []).find(d => d.Provider === item.pluginId);
                         if (hit) deviceId = hit.DeviceID;
@@ -2128,7 +2134,7 @@
                     pane.id = tabId;
                     pane.className = 'tab-content';
                     const src = `${location.origin}${item.url}?deviceId=${encodeURIComponent(deviceId)}` +
-                                `&apiKey=default-api-key`;
+                                `&apiKey=${encodeURIComponent(API_KEY)}`;
                     pane.innerHTML = `<iframe src="${src}" scrolling="no"` +
                         ` style="width:100%; min-height:320px; border:none; border-radius:10px; display:block; background:#fff;"></iframe>`;
                     document.querySelector('.main-area').appendChild(pane);

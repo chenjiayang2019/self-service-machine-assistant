@@ -44,6 +44,17 @@ namespace ThisDLL.Core.Services
     {
         private const string SettingsFile = "settings.xml";
 
+        /// <summary>
+        /// 配置文件路径解析：优先使用 exe 同级目录（部署场景，publish/settings.xml 真正生效），
+        /// 不存在时回落当前工作目录（开发场景从仓库根启动）。
+        /// </summary>
+        private static string ResolveSettingsPath()
+        {
+            var besideExe = Path.Combine(AppContext.BaseDirectory, SettingsFile);
+            if (File.Exists(besideExe)) return besideExe;
+            return SettingsFile;
+        }
+
         public int HttpPort { get; set; } = 8080;
         public bool EnableCors { get; set; } = true;
         public string ApiKey { get; set; } = "default-api-key";
@@ -74,10 +85,11 @@ namespace ThisDLL.Core.Services
         {
             try
             {
-                if (File.Exists(SettingsFile))
+                var path = ResolveSettingsPath();
+                if (File.Exists(path))
                 {
                     var serializer = new XmlSerializer(typeof(Settings));
-                    using var reader = new StreamReader(SettingsFile);
+                    using var reader = new StreamReader(path);
                     var loadedSettings = (Settings)serializer.Deserialize(reader);
                     HttpPort = loadedSettings.HttpPort;
                     EnableCors = loadedSettings.EnableCors;
@@ -119,7 +131,7 @@ namespace ThisDLL.Core.Services
                 DeviceTypes = DeviceTypes?.Distinct().ToList() ?? new List<string> { "摄像头", "指纹识别器" };
                 
                 var serializer = new XmlSerializer(typeof(Settings));
-                using var writer = new StreamWriter(SettingsFile);
+                using var writer = new StreamWriter(ResolveSettingsPath());
                 serializer.Serialize(writer, this);
             }
             catch (Exception ex)

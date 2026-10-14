@@ -428,6 +428,19 @@ namespace ThisDLL.Infrastructure.Http
                 if (htmlPath != null)
                 {
                     var html = await File.ReadAllTextAsync(htmlPath);
+                    // 注入管理 API 密钥：控制台页面不再硬编码密钥，改由服务端替换占位符。
+                    // 密钥经 JS 字符串转义，防止引号/反斜杠破坏页面脚本；为空时不替换（页面回落空串，接口 401）。
+                    var apiKey = _settings.ApiKey ?? string.Empty;
+                    if (apiKey.Length > 0)
+                    {
+                        var escaped = apiKey
+                            .Replace("\\", "\\\\")
+                            .Replace("'", "\\'")
+                            .Replace("\"", "\\\"")
+                            .Replace("\r", string.Empty)
+                            .Replace("\n", string.Empty);
+                        html = html.Replace("__INJECT_API_KEY__", escaped);
+                    }
                     var buffer = Encoding.UTF8.GetBytes(html);
                     context.Response.ContentType = HtmlContentType;
                     context.Response.ContentLength64 = buffer.Length;
@@ -448,6 +461,13 @@ namespace ThisDLL.Infrastructure.Http
 
         private async Task HandleDevicesRequestAsync(HttpListenerContext context, string path)
         {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
             var resultDevices = new List<DeviceInfo>();
 
             // 插件引擎：设备以插件自己枚举的结果为准（DeviceID = providerId::physicalId，所见即可开）
@@ -503,6 +523,13 @@ namespace ThisDLL.Infrastructure.Http
 
         private async Task HandleDeviceStartAsync(HttpListenerContext context, string path)
         {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
             if (_deviceManager == null)
             {
                 await SendJsonResponseAsync(context, HttpStatusCode.ServiceUnavailable,
@@ -556,6 +583,13 @@ namespace ThisDLL.Infrastructure.Http
 
         private async Task HandleDeviceStopAsync(HttpListenerContext context, string path)
         {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
             if (_deviceManager == null)
             {
                 await SendJsonResponseAsync(context, HttpStatusCode.ServiceUnavailable,
@@ -1163,6 +1197,13 @@ namespace ThisDLL.Infrastructure.Http
 
         private async Task HandleSystemInfoRequestAsync(HttpListenerContext context, string path)
         {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
             var queryString = context.Request.Url.Query;
 
             if (string.IsNullOrEmpty(queryString) || !queryString.StartsWith("?name="))
@@ -1188,6 +1229,13 @@ namespace ThisDLL.Infrastructure.Http
 
         private async Task HandleSystemLogsRequestAsync(HttpListenerContext context, string path)
         {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
             var count = GetCountFromQuery(context.Request.Url.Query, DefaultLogCount);
             var logs = _logger.GetRecentLogs(count);
             await SendJsonResponseAsync(context, HttpStatusCode.OK, new { status = "success", count = logs.Count, data = logs });
@@ -1195,6 +1243,13 @@ namespace ThisDLL.Infrastructure.Http
 
         private async Task HandleSystemErrorsRequestAsync(HttpListenerContext context, string path)
         {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
             var count = GetCountFromQuery(context.Request.Url.Query, DefaultLogCount);
             var errors = _logger.GetErrors(count);
             await SendJsonResponseAsync(context, HttpStatusCode.OK, new { status = "success", count = errors.Count, data = errors });
@@ -1206,6 +1261,13 @@ namespace ThisDLL.Infrastructure.Http
 
         private async Task HandleStreamOptionsRequestAsync(HttpListenerContext context, string path)
         {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
             var deviceId = DecodeDeviceIdFromPath(path, "stream/options/");
             if (deviceId == null)
             {
@@ -1252,6 +1314,13 @@ namespace ThisDLL.Infrastructure.Http
 
         private async Task HandleDetectionResultRequestAsync(HttpListenerContext context, string path)
         {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
             var deviceId = DecodeDeviceIdFromPath(path, "stream/detection/");
 
             if (deviceId == null)
