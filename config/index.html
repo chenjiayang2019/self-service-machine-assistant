@@ -729,11 +729,6 @@
         </div>
 
         <div id="settings" class="tab-content">
-            <div id="pluginSettingsBlock" style="display:none; margin-bottom:4px;">
-                <div class="section-title">摄像头设置（由插件提供）</div>
-                <iframe id="pluginSettingsFrame" scrolling="no" style="width:100%; min-height:240px; border:none; border-radius:10px; display:block; background:#fff;"></iframe>
-            </div>
-
             <div class="section-title">服务</div>
             <div class="row-card" style="padding:18px 20px;">
                 <div class="settings-grid">
@@ -1152,6 +1147,8 @@
         let upgradeStatusTimer = null;
 
         function showTab(tabId) {
+            const target = document.getElementById(tabId);
+            if (!target) return; // 防御：tab 尚未注册（如插件菜单异步加载中）时静默忽略
             document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
             document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
             document.getElementById(tabId).classList.add('active');
@@ -1165,7 +1162,6 @@
             if (tabId === 'plugins' && !pluginsLoaded) loadPlugins();
             if (tabId === 'settings') {
                 if (!systemSettingsLoaded) loadSystemSettings();
-                refreshPluginSettingsFrame();
             }
             if (tabId === 'upgrade') {
                 startUpgradeStatusPolling();
@@ -1222,32 +1218,6 @@
 
             // src 未变化（缓存命中不触发 load）时兜一次
             setTimeout(adjust, 300);
-        }
-
-        // 系统设置页顶部：iframe 嵌入第一台带设置页设备的插件设置页（无则隐藏区块）
-        async function refreshPluginSettingsFrame() {
-            const block = document.getElementById('pluginSettingsBlock');
-            const frame = document.getElementById('pluginSettingsFrame');
-            if (!block || !frame) return;
-
-            try {
-                const res = await fetch('/devices', { headers: { 'Api-Key': API_KEY } });
-                const data = await res.json();
-                const target = (data.data || []).find(d => d.SettingsPage);
-                if (target && target.SettingsPage) {
-                    const src = `${location.origin}${target.SettingsPage}` +
-                                `?deviceId=${encodeURIComponent(target.DeviceID)}` +
-                                `&deviceName=${encodeURIComponent(target.Name || '')}&apiKey=${encodeURIComponent(API_KEY)}`;
-                    if (!frame.src.endsWith(src)) frame.src = src;
-                    block.style.display = '';
-                    autoResizeIframe(frame, { min: 240 });
-                } else {
-                    frame.src = 'about:blank';
-                    block.style.display = 'none';
-                }
-            } catch (e) {
-                block.style.display = 'none';
-            }
         }
 
         async function loadDevices() {
@@ -2113,7 +2083,19 @@
                     const tabId = 'plugin-' + item.itemId;
                     TAB_TITLES[tabId] = item.title;
 
-                    // 左侧菜单项（追加到"插件"分组内）
+                    // 先建右侧内容页（iframe src 待 deviceId 就绪后回填）：
+                    // /devices 枚举耗时数秒，若先建按钮，用户快速点击时 pane 尚未存在会导致 showTab 崩溃
+                    const pane = document.createElement('div');
+                    pane.id = tabId;
+                    pane.className = 'tab-content';
+                    const frame = document.createElement('iframe');
+                    frame.setAttribute('scrolling', 'no');
+                    frame.style.cssText = 'width:100%; min-height:320px; border:none; border-radius:10px; display:block; background:#fff;';
+                    pane.appendChild(frame);
+                    document.querySelector('.main-area').appendChild(pane);
+                    autoResizeIframe(frame, { min: 320 });
+
+                    // 再建左侧菜单项（此时 pane 必已存在）
                     const btn = document.createElement('button');
                     btn.className = 'nav-tab';
                     btn.dataset.tab = tabId;
@@ -2121,24 +2103,19 @@
                     btn.innerHTML = `<svg viewBox="0 0 24 24">${PUZZLE_INNER}</svg><span>${item.title}</span>`;
                     group.appendChild(btn);
 
-                    // 右侧内容页：iframe 展示插件页面（自动带上该插件第一台设备的 deviceId）
-                    let deviceId = '';
-                    try {
-                        const dr = await fetch('/devices', { headers: { 'Api-Key': API_KEY } });
-                        const dd = await dr.json();
-                        const hit = (dd.data || []).find(d => d.Provider === item.pluginId);
-                        if (hit) deviceId = hit.DeviceID;
-                    } catch (e) { }
-
-                    const pane = document.createElement('div');
-                    pane.id = tabId;
-                    pane.className = 'tab-content';
-                    const src = `${location.origin}${item.url}?deviceId=${encodeURIComponent(deviceId)}` +
-                                `&apiKey=${encodeURIComponent(API_KEY)}`;
-                    pane.innerHTML = `<iframe src="${src}" scrolling="no"` +
-                        ` style="width:100%; min-height:320px; border:none; border-radius:10px; display:block; background:#fff;"></iframe>`;
-                    document.querySelector('.main-area').appendChild(pane);
-                    autoResizeIframe(pane.querySelector('iframe'), { min: 320 });
+                    // 异步回填 iframe src（自动带上该插件第一台设备的 deviceId）
+                    (async () => {
+                        let deviceId = '';
+                        try {
+                            const dr = await fetch('/devices', { headers: { 'Api-Key': API_KEY } });
+                            const dd = await dr.json();
+                            const hit = (dd.data || []).find(d => d.Provider === item.pluginId);
+                            if (hit) deviceId = hit.DeviceID;
+                        } catch (e) { /* 设备查询失败：iframe 加载无 deviceId 的页面 */ }
+                        const src = `${location.origin}${item.url}?deviceId=${encodeURIComponent(deviceId)}` +
+                                    `&apiKey=${encodeURIComponent(API_KEY)}`;
+                        if (!frame.getAttribute('src')) frame.src = src;
+                    })();
                 }
             } catch (e) {
                 console.error('plugin menu load failed:', e);
