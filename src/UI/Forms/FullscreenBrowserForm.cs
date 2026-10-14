@@ -2,7 +2,6 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
-using Microsoft.Web.WebView2.Core;
 using ThisDLL.Core.Security;
 using ThisDLL.Core.Services;
 
@@ -54,38 +53,16 @@ namespace ThisDLL.UI.Forms
         {
             try
             {
-                await EnsureWebViewAsync();
-                _webView.CoreWebView2.Navigate(_url);
+                await WebView2Helper.EnsureAsync(_webView, _logger, "Fullscreen", _url);
                 _logger?.Info($"WebView2 initialized and navigating to: {_url}");
             }
             catch (Exception ex)
             {
                 _logger?.Error("Failed to initialize WebView2", ex);
-                MessageBox.Show($"初始化浏览器失败：\n{ex.Message}\n\n请确保已安装 WebView2 运行时。", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show($"初始化浏览器失败：\n{ex.Message}\n\n请确保已安装 WebView2 运行时，或在发布包内附带 WebView2Runtime 目录。", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 _allowClose = true;
                 this.Close();
             }
-        }
-
-        /// <summary>同 WebViewForm：固定 profile 优先，失败时换带进程后缀的独立 profile 重试；禁用 GPU 合成。</summary>
-        private async System.Threading.Tasks.Task EnsureWebViewAsync()
-        {
-            var options = new CoreWebView2EnvironmentOptions("--disable-gpu");
-            var fixedDir = System.IO.Path.Combine(AppContext.BaseDirectory, "WebView2UserData");
-            try
-            {
-                var env = await CoreWebView2Environment.CreateAsync(null, fixedDir, options);
-                await _webView.EnsureCoreWebView2Async(env);
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger?.Warning($"[Fullscreen] 固定 profile 初始化失败，改用独立 profile 重试：{ex.Message}");
-            }
-
-            var fallbackDir = System.IO.Path.Combine(AppContext.BaseDirectory, $"WebView2UserData-{Environment.ProcessId}");
-            var fallbackEnv = await CoreWebView2Environment.CreateAsync(null, fallbackDir, options);
-            await _webView.EnsureCoreWebView2Async(fallbackEnv);
         }
 
         private void FullscreenBrowserForm_FormClosing(object sender, FormClosingEventArgs e)

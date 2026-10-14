@@ -103,6 +103,19 @@
 | .NET Runtime | 6.0.x | 应用程序运行时 |
 | Visual C++ Redistributable | 2015-2022 | OpenCV 原生库依赖 |
 
+#### WebView2 运行时
+
+全屏浏览器控件（WebView2）依赖 **Microsoft Edge WebView2 Runtime**。程序启动时会按以下优先级解析运行时：
+
+1. **随包内置固定版本** —— 若应用程序目录下存在 `WebView2Runtime\` 文件夹（含 `msedgewebview2.exe` 等），优先使用该目录，无需机器预装任何运行时；
+2. **系统 Evergreen 运行时** —— 否则回退到系统已安装的 WebView2 Evergreen 运行时。
+
+> ⚠️ **离线自助机建议**：锁定环境的工控机/自助终端可能未预装 WebView2 Evergreen 运行时，且无法联网安装。这类机器请将官方「固定版本（Fixed Version）」运行时解压后放入发布目录的 `WebView2Runtime\` 子目录，随包发布即可彻底消除对系统运行时的依赖。
+>
+> 下载地址：[Microsoft WebView2 固定版本运行时](https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/#download-section)（选择 Fixed Version，解压后目录名改为 `WebView2Runtime` 放入应用根目录）。
+
+用户数据目录（UserDataFolder）默认落在应用根目录下的 `WebView2UserData\`，并在初始化失败时自动回退到按进程 PID 隔离的 `WebView2UserData-<pid>\`，避免多实例或残留锁文件导致初始化失败。
+
 #### NuGet 包依赖
 
 | 包名 | 版本 | 用途 |
@@ -164,7 +177,8 @@ dotnet build ThisDLL.csproj -c Release
 2. 还原依赖包
 3. 编译项目
 4. 复制配置文件
-5. 启动应用程序
+5. 若根目录存在 `WebView2Runtime\`，将其一并复制到 `publish\`（离线机器运行时随包发布）
+6. 启动应用程序
 
 ### 生产环境打包
 

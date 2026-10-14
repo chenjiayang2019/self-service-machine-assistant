@@ -1,9 +1,7 @@
 using System;
 using System.Drawing;
-using System.IO;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
-using Microsoft.Web.WebView2.Core;
 using ThisDLL.Core.Services;
 using Size = System.Drawing.Size;
 
@@ -60,43 +58,15 @@ namespace ThisDLL.UI.Forms
         {
             try
             {
-                await EnsureWebViewAsync();
-                _webView.CoreWebView2.Navigate(_url);
-                _logger?.Info($"[WebViewForm] WebView2 initialized, navigating to: {_url}");
+                await WebView2Helper.EnsureAsync(_webView, _logger, "WebViewForm", _url);
             }
             catch (Exception ex)
             {
                 _logger?.Error("[WebViewForm] Failed to initialize WebView2", ex);
-                MessageBox.Show($"初始化 WebView2 失败：\n{ex.Message}\n\n请确保已安装 WebView2 运行时。",
+                MessageBox.Show($"初始化 WebView2 失败：\n{ex.Message}\n\n请确保已安装 WebView2 运行时，或在发布包内附带 WebView2Runtime 目录。",
                     "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
-        }
-
-        /// <summary>
-        /// 初始化 WebView2：先用固定 profile；失败（多为 profile 被其他实例占用或损坏）时，
-        /// 换用带进程后缀的独立 profile 重试一次，两个 profile 互不锁竞争。
-        /// 管理控制台无 WebGL/硬件解码需求，禁用 GPU 合成以规避 GPU 进程崩溃
-        /// （部分机器上 msedgewebview2 GPU 子进程崩溃会连带 CrashSender 弹框）。
-        /// </summary>
-        private async System.Threading.Tasks.Task EnsureWebViewAsync()
-        {
-            var options = new CoreWebView2EnvironmentOptions("--disable-gpu");
-            var fixedDir = Path.Combine(AppContext.BaseDirectory, "WebView2UserData");
-            try
-            {
-                var env = await CoreWebView2Environment.CreateAsync(null, fixedDir, options);
-                await _webView.EnsureCoreWebView2Async(env);
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger?.Warning($"[WebViewForm] 固定 profile 初始化失败，改用独立 profile 重试：{ex.Message}");
-            }
-
-            var fallbackDir = Path.Combine(AppContext.BaseDirectory, $"WebView2UserData-{Environment.ProcessId}");
-            var fallbackEnv = await CoreWebView2Environment.CreateAsync(null, fallbackDir, options);
-            await _webView.EnsureCoreWebView2Async(fallbackEnv);
         }
 
         private void WebViewForm_FormClosed(object sender, FormClosedEventArgs e)
