@@ -21,12 +21,21 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="src\CameraAbstractions\ThisDLL.Camera.Abstractions.csproj" />
+    <!-- 摄像头插件共享契约（位于插件区 plugins\cameras\_contracts）：正常复制，契约 DLL 必须随主程序发布到 exe 根目录 -->
+    <ProjectReference Include="plugins\cameras\_contracts\ThisDLL.Camera.Abstractions.csproj" />
+    <!-- 通用应用插件抽象契约：正常复制（抽象 DLL 必须随后主程序发布到 exe 根目录，否则插件加载必失败） -->
+    <ProjectReference Include="src\PluginAbstractions\ThisDLL.Plugin.Abstractions.csproj" />
     <!-- 仅纳入插件 restore/构建链；运行时从 plugins/ 目录以 ALC 隔离加载，禁止复制到主输出根目录 -->
     <ProjectReference Include="plugins\cameras\uvc.dshow\UvcDshowProvider.csproj"
                       ReferenceOutputAssembly="false"
                       Private="false" />
     <ProjectReference Include="plugins\cameras\demo.sim\DemoSimProvider.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false" />
+    <ProjectReference Include="plugins\apps\nginx\NginxPlugin.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false" />
+    <ProjectReference Include="plugins\apps\system\SystemPlugin.csproj"
                       ReferenceOutputAssembly="false"
                       Private="false" />
     <!-- 独立更新进程：输出复制到主程序根目录（UpgradeService 从此目录唤起 ThisDLL.Updater.exe） -->
@@ -38,13 +47,16 @@
     <Compile Include="src\Core\Models\*.cs" />
     <Compile Include="src\Core\Models\CV\*.cs" />
     <Compile Include="src\Core\Services\*.cs" />
+    <Compile Include="src\Core\Services\RemoteConfig\*.cs" />
     <Compile Include="src\Core\Services\Upgrade\*.cs" />
     <Compile Include="src\Core\Security\*.cs" />
     <Compile Include="src\Core\Exceptions\*.cs" />
     <Compile Include="src\Infrastructure\Http\*.cs" />
+    <Compile Include="src\Infrastructure\Plugin\*.cs" />
     <Compile Include="src\Infrastructure\Handlers\*.cs" />
     <Compile Include="src\Infrastructure\Reporting\*.cs" />
     <Compile Include="src\Infrastructure\Reporting\Hardware\*.cs" />
+    <Compile Include="src\Infrastructure\RemoteConfig\*.cs" />
     <Compile Include="src\Infrastructure\CV\*.cs" />
     <Compile Include="src\Infrastructure\CV\Interfaces\*.cs" />
     <Compile Include="src\Infrastructure\CV\Base\*.cs" />
@@ -84,6 +96,40 @@
     </ItemGroup>
     <Copy SourceFiles="@(CameraPluginRuntimeFiles)"
           DestinationFiles="@(CameraPluginRuntimeFiles->'$(OutputPath)plugins\cameras\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <!--
+    通用应用插件同上：ProjectReference 纳入构建链，插件工程直接输出到各自目录；
+    这里只复制运行时资产到输出目录的 plugins\apps。
+  -->
+  <Target Name="DeployAppPlugins" AfterTargets="Build">
+    <ItemGroup>
+      <AppPluginRuntimeFiles Include="plugins\apps\**\*.dll" />
+      <AppPluginRuntimeFiles Include="plugins\apps\**\*.deps.json" />
+      <AppPluginRuntimeFiles Include="plugins\apps\**\*.runtimeconfig.json" />
+      <AppPluginRuntimeFiles Include="plugins\apps\**\manifest.json" />
+      <AppPluginRuntimeFiles Include="plugins\apps\**\settings.html" />
+      <AppPluginRuntimeFiles Remove="plugins\apps\**\obj\**" />
+      <AppPluginRuntimeFiles Remove="plugins\apps\**\bin\**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(AppPluginRuntimeFiles)"
+          DestinationFiles="@(AppPluginRuntimeFiles->'$(OutputPath)plugins\apps\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+
+    <!--
+      私有配置 config.json 属于「运行时状态」（用户在设置页或后台启用的开关记录在其中），
+      构建时只在目标缺失时播种默认值，避免覆盖已启用配置导致功能被意外关闭。
+    -->
+    <ItemGroup>
+      <AppPluginConfigDefaults Include="plugins\apps\**\config.json" />
+      <AppPluginConfigDefaults Remove="plugins\apps\**\obj\**" />
+      <AppPluginConfigDefaults Remove="plugins\apps\**\bin\**" />
+      <AppPluginConfigSeeds Include="@(AppPluginConfigDefaults)"
+                            Condition="!Exists('$(OutputPath)plugins\apps\%(AppPluginConfigDefaults.RecursiveDir)config.json')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(AppPluginConfigSeeds)"
+          DestinationFiles="@(AppPluginConfigSeeds->'$(OutputPath)plugins\apps\%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
   </Target>
 

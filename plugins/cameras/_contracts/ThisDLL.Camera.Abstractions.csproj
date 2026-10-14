@@ -6,6 +6,10 @@
     <RootNamespace>ThisDLL.Camera.Abstractions</RootNamespace>
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!--
+      摄像头插件共享契约（SPI）。契约 DLL 必须由主程序发布到 exe 根目录，
+      插件工程仅编译期引用、不复制到各自插件目录（见各插件 csproj 的 <Private>false</Private>）。
+    -->
   </PropertyGroup>
 
   <ItemGroup>

@@ -5,6 +5,8 @@ using ThisDLL.Core.Security;
 using ThisDLL.Core.Services;
 using ThisDLL.Core.Services.Upgrade;
 using ThisDLL.Infrastructure.Http;
+using ThisDLL.Infrastructure.Plugin;
+using ThisDLL.Plugin.Abstractions;
 using ThisDLL.UI.Components;
 using Point = System.Drawing.Point;
 
@@ -19,19 +21,23 @@ namespace ThisDLL.UI.Forms
 
         private readonly ExitGuard _exitGuard;
         private WebViewForm _settingsWebViewForm;
+        private readonly IdleTracker _idleTracker = new();
+        private readonly AppPluginHost _pluginHost;
+        private FullscreenBrowserForm _fullscreenForm;
 
         private RichTextBox logTextBox;
         private System.Windows.Forms.Timer logRefreshTimer;
         private const int MaxLogLines = 50;
 
         public MainForm(Settings settings, Logger logger, HttpServer httpServer, TrayIconManager trayIconManager,
-            ExitGuard exitGuard = null)
+            ServerConfigService serverConfigService, ExitGuard exitGuard = null, AppPluginHost pluginHost = null)
         {
             Settings = settings;
             Logger = logger;
             HttpServer = httpServer;
             TrayIconManager = trayIconManager;
             _exitGuard = exitGuard;
+            _pluginHost = pluginHost;
 
             InitializeComponent();
             Settings.Load();
@@ -53,6 +59,33 @@ namespace ThisDLL.UI.Forms
                     "启动警告",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
+            }
+
+            // 注册空闲检测（插件后台任务等待「无人使用」时执行）
+            Application.AddMessageFilter(_idleTracker);
+
+            // 通用应用插件：注入上下文后启动（放后台线程，避免插件初始化阻塞 UI）
+            try
+            {
+                if (_pluginHost != null)
+                {
+                    var pluginContext = new KioskPluginContext(this, _idleTracker, serverConfigService);
+                    Task.Run(() =>
+                    {
+                        try
+                        {
+                            _pluginHost.StartAll(pluginContext);
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Error("启动应用插件失败", ex);
+                        }
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("初始化应用插件失败", ex);
             }
 
             // 开机自动全屏访问（优先级高于打开浏览器）
@@ -357,6 +390,40 @@ namespace ThisDLL.UI.Forms
             SaveWindowPosition();
         }
 
+        /// <summary>
+        /// 插件请求重启自助机程序：用 cmd 延时 3 秒以分离方式拉起新实例（确保旧进程先释放端口），
+        /// 随后走授权退出通道退出当前进程（复用远程升级已验证的退出范式）。
+        /// </summary>
+        internal void RequestSystemRestart(string reason)
+        {
+            Logger.Info($"[SystemPlugin] 收到重启程序请求（{reason}），将延时拉起新实例并退出当前进程");
+
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe))
+            {
+                Logger.Warning("[SystemPlugin] 无法获取当前进程路径，取消重启程序");
+                throw new InvalidOperationException("无法获取当前进程路径");
+            }
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c timeout /t 3 /nobreak >nul & start \"\" \"{exe}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            Process.Start(startInfo);
+
+            if (_exitGuard != null)
+            {
+                _exitGuard.AuthorizeAndShutdown("system-plugin-restart");
+            }
+            else
+            {
+                Application.Exit();
+            }
+        }
+
         private void LoadWindowPosition()
         {
             if (Settings.WindowWidth > 0 && Settings.WindowHeight > 0)
@@ -406,6 +473,7 @@ namespace ThisDLL.UI.Forms
             try
             {
                 var fullscreenForm = new FullscreenBrowserForm(url, Logger, _exitGuard);
+                _fullscreenForm = fullscreenForm;
                 fullscreenForm.Show();
                 Logger.Info($"Opened fullscreen browser: {url}");
             }
@@ -413,6 +481,30 @@ namespace ThisDLL.UI.Forms
             {
                 Logger.Error("Failed to open fullscreen browser", ex);
                 MessageBox.Show($"打开全屏窗口失败：\n{ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        /// <summary>由插件在内容更新后调用：刷新正在展示 nginx 内容的全屏页面（跨线程安全）</summary>
+        public void ReloadKioskPage()
+        {
+            try
+            {
+                var form = _fullscreenForm;
+                if (form == null || form.IsDisposed) return;
+
+                // 插件在后台线程回调，WebView2 必须在 UI 线程操作：需要时封送
+                if (form.InvokeRequired)
+                {
+                    form.BeginInvoke(new Action(() => { try { form.Reload(); } catch { } }));
+                }
+                else
+                {
+                    form.Reload();
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("刷新 kiosk 页面失败", ex);
             }
         }
 
@@ -503,6 +595,68 @@ namespace ThisDLL.UI.Forms
             }
             CleanupForExit();
             Application.Exit();
+        }
+
+        /// <summary>
+        /// 适配主程序 Logger 为插件日志接口（插件不感知主程序类型）。
+        /// </summary>
+        private sealed class PluginLogger : IPluginLogger
+        {
+            private readonly Logger _logger;
+
+            public PluginLogger(Logger logger) => _logger = logger;
+
+            public void Info(string message) => _logger?.Info(message);
+            public void Warning(string message) => _logger?.Warning(message);
+            public void Error(string message) => _logger?.Error(message);
+            public void Error(string message, Exception ex) => _logger?.Error(message, ex);
+            public void Debug(string message) => _logger?.Debug(message);
+        }
+
+        /// <summary>
+        /// 主程序向插件暴露的上下文：包装日志、设备标识、服务器地址、空闲判定与页面刷新。
+        /// 插件目录与私有配置读写由宿主（AppPluginHost）在其作用域上下文中补全。
+        /// </summary>
+        private sealed class KioskPluginContext : IPluginContext
+        {
+            private readonly MainForm _owner;
+            private readonly IdleTracker _idleTracker;
+            private readonly ServerConfigService _serverConfigService;
+            private readonly IPluginLogger _logger;
+
+            public KioskPluginContext(MainForm owner, IdleTracker idleTracker, ServerConfigService serverConfigService)
+            {
+                _owner = owner;
+                _idleTracker = idleTracker;
+                _serverConfigService = serverConfigService;
+                _logger = new PluginLogger(owner.Logger);
+            }
+
+            public IPluginLogger Logger => _logger;
+
+            // 实际值由宿主作用域上下文覆盖为 plugins/apps/{id}
+            public string PluginDirectory => AppContext.BaseDirectory;
+
+            public string DeviceId => MachineId.Get();
+
+            public string ServerBaseUrl => _serverConfigService?.ResolveBaseUrl() ?? "";
+
+            public string AppBaseDirectory => AppContext.BaseDirectory;
+
+            public bool IsUserIdle(int minutes) => _idleTracker.IsIdle(minutes);
+
+            public int IdleMinutesElapsed() => _idleTracker.IdleMinutesElapsed();
+
+            public void ReloadKioskPage() => _owner.ReloadKioskPage();
+
+            public void RequestRestart(string reason) => _owner.RequestSystemRestart(reason);
+
+            // 插件私有配置由宿主作用域上下文提供（ScopedContext），此处不会被执行
+            public string GetConfigJson() =>
+                throw new NotSupportedException("插件私有配置由宿主作用域上下文提供");
+
+            public void SaveConfigJson(string json) =>
+                throw new NotSupportedException("插件私有配置由宿主作用域上下文提供");
         }
     }
 }

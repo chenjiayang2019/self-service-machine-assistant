@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
+import zlib from 'node:zlib'
+import crypto from 'node:crypto'
 
 /**
  * 存储层：SQLite（Node 内置 node:sqlite，单文件库 admin/data/admin.db）
@@ -15,6 +17,8 @@ export interface ReportModuleStatus {
 export interface StatusReportPayload {
   protocolVersion?: string
   deviceId: string
+  /** 终端显示名称（终端「连接配置」中可修改，随上报发送） */
+  deviceName?: string
   appVersion?: string
   timestamp: string
   seq: number
@@ -24,6 +28,8 @@ export interface StatusReportPayload {
 
 export interface DeviceView {
   deviceId: string
+  /** 终端显示名称，未设置时为空串（页面回落显示设备 ID） */
+  deviceName: string
   appVersion: string
   group: string
   firstSeen: string
@@ -122,7 +128,109 @@ if (!g.__machineAdminSqlite) {
       message   TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_ureports_task ON upgrade_reports(task_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS nginx_tasks (
+      id                   TEXT PRIMARY KEY,
+      type                 TEXT NOT NULL,            -- 'web' | 'config' | 'command'
+      version              TEXT NOT NULL,
+      package_url          TEXT,
+      sha256               TEXT,
+      size                 INTEGER,
+      config_text          TEXT,
+      action               TEXT,                     -- command 任务的动作：reload/restart/start/stop
+      scope_type           TEXT NOT NULL DEFAULT 'all',
+      scope_device_ids     TEXT,
+      scope_groups         TEXT,
+      force                INTEGER NOT NULL DEFAULT 0,
+      status               TEXT NOT NULL DEFAULT 'active',
+      created_at           TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS nginx_reports (
+      id        INTEGER PRIMARY KEY AUTOINCREMENT,
+      ts        TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      task_id   TEXT NOT NULL,
+      type      TEXT,
+      stage     TEXT,
+      result    TEXT,
+      message   TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_nginx_reports_task ON nginx_reports(task_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS nginx_manifest (
+      version TEXT PRIMARY KEY,
+      files   TEXT NOT NULL                       -- JSON: { relPath: sha256 }
+    );
+
+    CREATE TABLE IF NOT EXISTS nginx_config (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      ts         TEXT NOT NULL,
+      config_text TEXT NOT NULL,
+      note       TEXT
+    );
+
+    -- 系统管理任务（命令类型：restart-program 重启程序 / reboot 系统重启 / shutdown 关机）
+    -- 列结构与 nginx_tasks 保持一致，便于 INSERT/查询同构
+    CREATE TABLE IF NOT EXISTS system_tasks (
+      id                   TEXT PRIMARY KEY,
+      type                 TEXT NOT NULL,            -- 'command'
+      version              TEXT NOT NULL,
+      package_url          TEXT,
+      sha256               TEXT,
+      size                 INTEGER,
+      config_text          TEXT,
+      action               TEXT,                     -- restart-program / reboot / shutdown
+      scope_type           TEXT NOT NULL DEFAULT 'all',
+      scope_device_ids     TEXT,
+      scope_groups         TEXT,
+      force                INTEGER NOT NULL DEFAULT 0,
+      status               TEXT NOT NULL DEFAULT 'active',
+      created_at           TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS system_reports (
+      id        INTEGER PRIMARY KEY AUTOINCREMENT,
+      ts        TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      task_id   TEXT NOT NULL,
+      type      TEXT,
+      stage     TEXT,
+      result    TEXT,
+      message   TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_system_reports_task ON system_reports(task_id, id DESC);
+
+    -- 终端配置下发：全局默认值（所有终端共用）
+    CREATE TABLE IF NOT EXISTS config_settings (
+      key        TEXT PRIMARY KEY,
+      value      TEXT NOT NULL,                     -- JSON 序列化后的配置值
+      updated_at TEXT NOT NULL
+    );
+
+    -- 终端配置下发：按设备覆盖（覆盖同名全局键）
+    CREATE TABLE IF NOT EXISTS device_config_settings (
+      device_id  TEXT NOT NULL,
+      key        TEXT NOT NULL,
+      value      TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (device_id, key)
+    );
+
+    -- 配置版本号（单行表）：任一配置项增/改/删即自增，终端据此判断是否需要重新拉取
+    CREATE TABLE IF NOT EXISTS config_meta (
+      id         INTEGER PRIMARY KEY CHECK (id = 1),
+      version    INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
   `)
+
+  // 轻量迁移：老库补列（SQLite 无 IF NOT EXISTS for ADD COLUMN）
+  const cols = (db.prepare('PRAGMA table_info(nginx_tasks)').all() as any[]).map(c => c.name)
+  if (!cols.includes('action')) {
+    try { db.exec('ALTER TABLE nginx_tasks ADD COLUMN action TEXT') } catch { /* 已存在则忽略 */ }
+  }
+
   g.__machineAdminSqlite = db
 }
 
@@ -175,6 +283,7 @@ export function listDevices(): DeviceView[] {
     const latest = parseLatest(r.latest_report)
     return {
       deviceId: r.device_id,
+      deviceName: latest?.deviceName ?? '',
       appVersion: r.app_version,
       group: r.group_name,
       firstSeen: r.first_seen,
@@ -196,6 +305,9 @@ export function getDeviceDetail(deviceId: string) {
   ).all(deviceId, REPORT_HISTORY_LIMIT) as any[]
 
   const latest = parseLatest(row.latest_report)
+  const reportCount = Number(
+    (db.prepare('SELECT COUNT(*) AS n FROM device_reports WHERE device_id = ?').get(deviceId) as any)?.n ?? 0
+  )
   return {
     deviceId: row.device_id,
     appVersion: row.app_version,
@@ -203,6 +315,7 @@ export function getDeviceDetail(deviceId: string) {
     firstSeen: row.first_seen,
     lastSeen: row.last_seen,
     online: isDeviceOnline(row.last_seen),
+    reportCount,
     latest,
     history: history.map(h => {
       const parsed = parseLatest(h.payload)
@@ -213,6 +326,39 @@ export function getDeviceDetail(deviceId: string) {
         modules: parsed?.modules?.map((m: ReportModuleStatus) => ({ name: m.name, status: m.status })) ?? []
       }
     })
+  }
+}
+
+/**
+ * 设备历史上报日志分页查询（最新在前）。
+ * 保留策略不变（每设备最近 REPORT_HISTORY_LIMIT 条），此处只做分页读取。
+ */
+export function listDeviceReports(deviceId: string, page = 1, pageSize = 20) {
+  const p = Math.max(1, Math.floor(Number(page)) || 1)
+  const size = Math.min(Math.max(1, Math.floor(Number(pageSize)) || 20), 100)
+
+  const totalRow = db.prepare('SELECT COUNT(*) AS n FROM device_reports WHERE device_id = ?').get(deviceId) as any
+  const total = Number(totalRow?.n ?? 0)
+
+  const rows = db.prepare(
+    'SELECT ts, seq, payload FROM device_reports WHERE device_id = ? ORDER BY id DESC LIMIT ? OFFSET ?'
+  ).all(deviceId, size, (p - 1) * size) as any[]
+
+  return {
+    items: rows.map(h => {
+      const parsed = parseLatest(h.payload)
+      return {
+        timestamp: h.ts,
+        seq: Number(h.seq),
+        appVersion: parsed?.appVersion ?? '',
+        system: parsed?.system ?? {},
+        modules: parsed?.modules?.map((m: ReportModuleStatus) => ({ name: m.name, status: m.status })) ?? []
+      }
+    }),
+    total,
+    page: p,
+    pageSize: size,
+    totalPages: Math.max(1, Math.ceil(total / size))
   }
 }
 
@@ -440,4 +586,654 @@ export function recordUpgradeReport(record: {
 export function getPackageDir(): string {
   fs.mkdirSync(PACKAGE_DIR, { recursive: true })
   return PACKAGE_DIR
+}
+
+// ---------- nginx 任务 ----------
+
+export interface NginxTask {
+  id: string
+  type: 'web' | 'config' | 'command'
+  version: string
+  packageUrl?: string
+  sha256?: string
+  size?: number
+  configText?: string
+  action?: 'reload' | 'restart' | 'start' | 'stop'
+  scope: {
+    type: 'all' | 'deviceIds' | 'groups'
+    deviceIds?: string[]
+    groups?: string[]
+  }
+  force: boolean
+  status: 'active' | 'cancelled'
+  createdAt: string
+}
+
+export interface NginxTaskStats {
+  reachedDevices: number
+  successDevices: number
+  failedDevices: number
+  pendingDevices: number
+}
+
+function rowToNginxTask(r: any): NginxTask {
+  return {
+    id: r.id,
+    type: r.type,
+    version: r.version,
+    packageUrl: r.package_url ?? undefined,
+    sha256: r.sha256 ?? undefined,
+    size: r.size == null ? undefined : Number(r.size),
+    configText: r.config_text ?? undefined,
+    action: r.action ?? undefined,
+    scope: {
+      type: r.scope_type,
+      deviceIds: r.scope_device_ids ? JSON.parse(r.scope_device_ids) : undefined,
+      groups: r.scope_groups ? JSON.parse(r.scope_groups) : undefined
+    },
+    force: !!Number(r.force),
+    status: r.status,
+    createdAt: r.created_at
+  }
+}
+
+export function createNginxTask(task: NginxTask): NginxTask {
+  db.prepare(`
+    INSERT INTO nginx_tasks (
+      id, type, version, package_url, sha256, size, config_text, action,
+      scope_type, scope_device_ids, scope_groups, force, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    task.id, task.type, task.version, task.packageUrl ?? null, task.sha256 ?? null, task.size ?? null, task.configText ?? null, task.action ?? null,
+    task.scope.type,
+    task.scope.deviceIds ? JSON.stringify(task.scope.deviceIds) : null,
+    task.scope.groups ? JSON.stringify(task.scope.groups) : null,
+    task.force ? 1 : 0, task.status, task.createdAt
+  )
+  return task
+}
+
+function computeNginxTaskStats(taskId: string): NginxTaskStats {
+  const rows = db.prepare(`
+    SELECT result FROM nginx_reports
+    WHERE task_id = ? AND id IN (
+      SELECT MAX(id) FROM nginx_reports WHERE task_id = ? GROUP BY device_id
+    )
+  `).all(taskId, taskId) as any[]
+
+  let successDevices = 0
+  let failedDevices = 0
+  let pendingDevices = 0
+  for (const r of rows) {
+    if (r.result === 'success') successDevices++
+    else if (r.result === 'fail') failedDevices++
+    else pendingDevices++
+  }
+  return {
+    reachedDevices: rows.length,
+    successDevices,
+    failedDevices,
+    pendingDevices
+  }
+}
+
+export function listNginxTasksWithStats() {
+  const rows = db.prepare('SELECT * FROM nginx_tasks ORDER BY created_at DESC').all() as any[]
+  return rows.map(r => ({ ...rowToNginxTask(r), stats: computeNginxTaskStats(r.id) }))
+}
+
+/** 查找某终端可执行的 nginx 任务（范围匹配 + 排除已成功执行的任务；按发布时间先后执行） */
+export function findNginxTaskForDevice(deviceId: string): (Pick<NginxTask, 'id' | 'type' | 'version' | 'packageUrl' | 'sha256' | 'size' | 'configText' | 'action' | 'force'> & { hasTask: true }) | null {
+  const deviceRow = db.prepare('SELECT * FROM devices WHERE device_id = ?').get(deviceId) as any
+  const tasks = db.prepare("SELECT * FROM nginx_tasks WHERE status = 'active' ORDER BY created_at ASC").all() as any[]
+
+  const alreadyDone = new Set(
+    (db.prepare(
+      "SELECT DISTINCT task_id FROM nginx_reports WHERE device_id = ? AND result = 'success'"
+    ).all(deviceId) as any[]).map(r => r.task_id)
+  )
+
+  for (const r of tasks) {
+    const task = rowToNginxTask(r)
+    if (alreadyDone.has(task.id)) continue
+    if (task.scope.type === 'deviceIds' && !task.scope.deviceIds?.includes(deviceId)) continue
+    if (task.scope.type === 'groups' && !(deviceRow?.group_name && task.scope.groups?.includes(deviceRow.group_name))) continue
+    return {
+      hasTask: true as const,
+      id: task.id,
+      type: task.type,
+      version: task.version,
+      packageUrl: task.packageUrl,
+      sha256: task.sha256,
+      size: task.size,
+      configText: task.configText,
+      action: task.action,
+      force: task.force
+    }
+  }
+  return null
+}
+
+export function recordNginxReport(record: {
+  deviceId: string; taskId: string; type?: string
+  stage: string; result: string; message?: string
+}) {
+  db.prepare(`
+    INSERT INTO nginx_reports (ts, device_id, task_id, type, stage, result, message)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(new Date().toISOString(), record.deviceId, record.taskId,
+    record.type ?? null, record.stage, record.result, record.message ?? null)
+}
+
+// ---------- nginx 前端包清单 / 差异化 ----------
+
+export function saveNginxManifest(version: string, files: Record<string, string>) {
+  db.prepare(`
+    INSERT INTO nginx_manifest (version, files) VALUES (?, ?)
+    ON CONFLICT(version) DO UPDATE SET files = excluded.files
+  `).run(version, JSON.stringify(files))
+}
+
+export function getNginxManifest(version: string): Record<string, string> | null {
+  const row = db.prepare('SELECT files FROM nginx_manifest WHERE version = ?').get(version) as any
+  if (!row) return null
+  try { return JSON.parse(row.files) } catch { return null }
+}
+
+/** 最新已发布 web 版本（用于差异化预览基准） */
+export function getNginxCurrentWebVersion(): string | null {
+  const row = db.prepare(
+    "SELECT version FROM nginx_tasks WHERE type = 'web' AND status = 'active' ORDER BY created_at DESC LIMIT 1"
+  ).get() as any
+  return row?.version ?? null
+}
+
+/** 将 /packages/xxx 形式的地址解析为本地文件；外部 URL 返回 null（无法本地计算清单） */
+export function resolvePackagePath(packageUrl?: string): string | null {
+  if (!packageUrl) return null
+  if (!packageUrl.startsWith('/packages/')) return null
+  return path.join(PACKAGE_DIR, path.basename(packageUrl))
+}
+
+/**
+ * 计算 ZIP 包的逐文件 SHA-256 清单（仅依赖内置 zlib/crypto，无需第三方库）。
+ * 读取中央目录定位每个文件，按需 inflate（method=8）或直读（method=0）。
+ */
+export function computePackageManifest(packagePath: string): Record<string, string> {
+  const buf = fs.readFileSync(packagePath)
+  const files: Record<string, string> = {}
+
+  // EOCD：从末尾向前查找签名
+  const EOCD = 0x06054b50
+  let eocd = -1
+  for (let i = buf.length - 22; i >= 0; i--) {
+    if (buf.readUInt32LE(i) === EOCD) { eocd = i; break }
+  }
+  if (eocd < 0) throw new Error('不是有效的 ZIP 文件（缺少 EOCD）')
+
+  const entryCount = buf.readUInt16LE(eocd + 10)
+  let cdOffset = buf.readUInt32LE(eocd + 16)
+
+  const CDH = 0x02014b50
+  for (let n = 0; n < entryCount; n++) {
+    if (buf.readUInt32LE(cdOffset) !== CDH) break
+    const method = buf.readUInt16LE(cdOffset + 10)
+    const compSize = buf.readUInt32LE(cdOffset + 20)
+    const nameLen = buf.readUInt16LE(cdOffset + 28)
+    const extraLen = buf.readUInt16LE(cdOffset + 30)
+    const commentLen = buf.readUInt16LE(cdOffset + 32)
+    const localOffset = buf.readUInt32LE(cdOffset + 42)
+    const name = buf.toString('utf8', cdOffset + 46, cdOffset + 46 + nameLen)
+    if (name.endsWith('/')) { cdOffset += 46 + nameLen + extraLen + commentLen; continue }
+
+    // 跳到本地文件头，定位数据起点
+    const LH = 0x04034b50
+    if (buf.readUInt32LE(localOffset) !== LH) { cdOffset += 46 + nameLen + extraLen + commentLen; continue }
+    const lNameLen = buf.readUInt16LE(localOffset + 26)
+    const lExtraLen = buf.readUInt16LE(localOffset + 28)
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen
+    const comp = buf.subarray(dataStart, dataStart + compSize)
+    const raw = method === 0 ? comp : zlib.inflateRawSync(comp)
+    files[name.replace(/\\/g, '/')] = crypto.createHash('sha256').update(raw).digest('hex')
+    cdOffset += 46 + nameLen + extraLen + commentLen
+  }
+
+  return files
+}
+
+export interface NginxDiff {
+  added: string[]
+  changed: string[]
+  removed: string[]
+  addedCount: number
+  changedCount: number
+  removedCount: number
+  currentVersion: string | null
+}
+
+/** 计算新包与当前线上版本的差异化（新增/变更/删除） */
+export function diffPackageAgainstCurrent(packagePath: string): NginxDiff {
+  const next = computePackageManifest(packagePath)
+  const currentVersion = getNginxCurrentWebVersion()
+  const prev = currentVersion ? (getNginxManifest(currentVersion) ?? {}) : {}
+
+  const added: string[] = []
+  const changed: string[] = []
+  const removed: string[] = []
+
+  for (const [name, hash] of Object.entries(next)) {
+    if (!(name in prev)) added.push(name)
+    else if (prev[name] !== hash) changed.push(name)
+  }
+  for (const name of Object.keys(prev)) {
+    if (!(name in next)) removed.push(name)
+  }
+
+  return {
+    added, changed, removed,
+    addedCount: added.length,
+    changedCount: changed.length,
+    removedCount: removed.length,
+    currentVersion
+  }
+}
+
+// ---------- nginx 配置版本 / 任务取消 / 设备状态 ----------
+
+/** 保存一份 nginx 配置（作为可视化编辑的基线快照） */
+export function saveNginxConfig(configText: string, note?: string) {
+  db.prepare('INSERT INTO nginx_config (ts, config_text, note) VALUES (?, ?, ?)')
+    .run(new Date().toISOString(), configText, note ?? null)
+}
+
+/** 最近一次下发的 nginx 配置（可视化编辑的基线，优先于设备上报） */
+export function getLatestNginxConfigText(): string | null {
+  const row = db.prepare('SELECT config_text FROM nginx_config ORDER BY id DESC LIMIT 1').get() as any
+  return row?.config_text ?? null
+}
+
+/** 取消任务（终端不再拉取；已下发但未完成的将停在取消态） */
+export function cancelNginxTask(id: string): boolean {
+  const res = db.prepare("UPDATE nginx_tasks SET status = 'cancelled' WHERE id = ? AND status = 'active'").run(id)
+  return res.changes > 0
+}
+
+/** 某任务的设备上报明细 */
+export function listNginxReportsForTask(taskId: string) {
+  const rows = db.prepare(
+    'SELECT ts, device_id, task_id, type, stage, result, message FROM nginx_reports WHERE task_id = ? ORDER BY id DESC LIMIT 500'
+  ).all(taskId) as any[]
+  return rows.map(r => ({
+    ts: r.ts, deviceId: r.device_id, taskId: r.task_id, type: r.type,
+    stage: r.stage, result: r.result, message: r.message
+  }))
+}
+
+/**
+ * 某升级任务的设备明细（每设备取最新一条，与看板「触达/成功/失败」统计口径一致）。
+ * 供看板数字点击后展开设备列表使用。
+ */
+export function listUpgradeDeviceResults(taskId: string) {
+  const rows = db.prepare(`
+    SELECT r.ts, r.device_id, r.stage, r.result, r.message, d.latest_report
+    FROM upgrade_reports r
+    LEFT JOIN devices d ON d.device_id = r.device_id
+    WHERE r.task_id = ? AND r.id IN (
+      SELECT MAX(id) FROM upgrade_reports WHERE task_id = ? GROUP BY device_id
+    )
+    ORDER BY r.ts DESC
+  `).all(taskId, taskId) as any[]
+
+  return rows.map(r => {
+    const latest = parseLatest(r.latest_report)
+    let category: 'success' | 'failed' | 'pending' = 'pending'
+    if ((r.stage === 'verify' || r.stage === 'install') && r.result === 'success') category = 'success'
+    else if (r.result === 'fail' || r.result === 'rollback') category = 'failed'
+    return {
+      deviceId: r.device_id,
+      deviceName: latest?.deviceName ?? '',
+      ts: r.ts, stage: r.stage, result: r.result,
+      message: r.message ?? '', category
+    }
+  })
+}
+
+/**
+ * 某 nginx 任务的设备明细（每设备取最新一条，与看板统计口径一致）。
+ */
+export function listNginxDeviceResults(taskId: string) {
+  const rows = db.prepare(`
+    SELECT r.ts, r.device_id, r.type, r.stage, r.result, r.message, d.latest_report
+    FROM nginx_reports r
+    LEFT JOIN devices d ON d.device_id = r.device_id
+    WHERE r.task_id = ? AND r.id IN (
+      SELECT MAX(id) FROM nginx_reports WHERE task_id = ? GROUP BY device_id
+    )
+    ORDER BY r.ts DESC
+  `).all(taskId, taskId) as any[]
+
+  return rows.map(r => {
+    const latest = parseLatest(r.latest_report)
+    let category: 'success' | 'failed' | 'pending' = 'pending'
+    if (r.result === 'success') category = 'success'
+    else if (r.result === 'fail') category = 'failed'
+    return {
+      deviceId: r.device_id,
+      deviceName: latest?.deviceName ?? '',
+      ts: r.ts, type: r.type, stage: r.stage, result: r.result,
+      message: r.message ?? '', category
+    }
+  })
+}
+
+/** 从设备最近一次状态上报中解析 nginx 模块详情（供可视化编辑预填与状态面板展示） */
+export function getDeviceNginxInfo(deviceId: string): Record<string, any> | null {
+  const row = db.prepare('SELECT latest_report FROM devices WHERE device_id = ?').get(deviceId) as any
+  if (!row) return null
+  const latest = parseLatest(row.latest_report)
+  const mod = latest?.modules?.find(m => m.name === 'nginx')
+  return mod ? { status: mod.status, ...(mod.detail ?? {}) } : null
+}
+
+// ---------- 系统管理任务（命令通道，与 nginx 同构） ----------
+
+export interface SystemTask {
+  id: string
+  type: 'command'
+  version: string
+  packageUrl?: string
+  sha256?: string
+  size?: number
+  configText?: string
+  action?: 'restart-program' | 'reboot' | 'shutdown'
+  scope: {
+    type: 'all' | 'deviceIds' | 'groups'
+    deviceIds?: string[]
+    groups?: string[]
+  }
+  force: boolean
+  status: 'active' | 'cancelled'
+  createdAt: string
+}
+
+export interface SystemTaskStats {
+  reachedDevices: number
+  successDevices: number
+  failedDevices: number
+  pendingDevices: number
+}
+
+function rowToSystemTask(r: any): SystemTask {
+  return {
+    id: r.id,
+    type: r.type,
+    version: r.version,
+    packageUrl: r.package_url ?? undefined,
+    sha256: r.sha256 ?? undefined,
+    size: r.size == null ? undefined : Number(r.size),
+    configText: r.config_text ?? undefined,
+    action: r.action ?? undefined,
+    scope: {
+      type: r.scope_type,
+      deviceIds: r.scope_device_ids ? JSON.parse(r.scope_device_ids) : undefined,
+      groups: r.scope_groups ? JSON.parse(r.scope_groups) : undefined
+    },
+    force: !!Number(r.force),
+    status: r.status,
+    createdAt: r.created_at
+  }
+}
+
+export function createSystemTask(task: SystemTask): SystemTask {
+  db.prepare(`
+    INSERT INTO system_tasks (
+      id, type, version, package_url, sha256, size, config_text, action,
+      scope_type, scope_device_ids, scope_groups, force, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    task.id, task.type, task.version, task.packageUrl ?? null, task.sha256 ?? null, task.size ?? null, task.configText ?? null, task.action ?? null,
+    task.scope.type,
+    task.scope.deviceIds ? JSON.stringify(task.scope.deviceIds) : null,
+    task.scope.groups ? JSON.stringify(task.scope.groups) : null,
+    task.force ? 1 : 0, task.status, task.createdAt
+  )
+  return task
+}
+
+/** 统计口径同 nginx：每台设备按其最新一条上报判定结果（success / fail / 其余为进行中） */
+function computeSystemTaskStats(taskId: string): SystemTaskStats {
+  const rows = db.prepare(`
+    SELECT result FROM system_reports
+    WHERE task_id = ? AND id IN (
+      SELECT MAX(id) FROM system_reports WHERE task_id = ? GROUP BY device_id
+    )
+  `).all(taskId, taskId) as any[]
+
+  let successDevices = 0
+  let failedDevices = 0
+  let pendingDevices = 0
+  for (const r of rows) {
+    if (r.result === 'success') successDevices++
+    else if (r.result === 'fail') failedDevices++
+    else pendingDevices++
+  }
+  return {
+    reachedDevices: rows.length,
+    successDevices,
+    failedDevices,
+    pendingDevices
+  }
+}
+
+export function listSystemTasksWithStats() {
+  const rows = db.prepare('SELECT * FROM system_tasks ORDER BY created_at DESC').all() as any[]
+  return rows.map(r => ({ ...rowToSystemTask(r), stats: computeSystemTaskStats(r.id) }))
+}
+
+/**
+ * 查找某终端可执行的系统命令任务（范围匹配）。
+ * 差异点：除排除已 success 的任务外，还必须排除存在 pending 上报的任务，
+ * 否则 reboot/shutdown 任务会在终端重新启动后被反复命中，形成重启死循环。
+ * 按发布时间先后执行，与 findNginxTaskForDevice 一致。
+ */
+export function findSystemTaskForDevice(deviceId: string): (Pick<SystemTask, 'id' | 'type' | 'version' | 'packageUrl' | 'sha256' | 'size' | 'configText' | 'action' | 'force'> & { hasTask: true }) | null {
+  const deviceRow = db.prepare('SELECT * FROM devices WHERE device_id = ?').get(deviceId) as any
+  const tasks = db.prepare(`
+    SELECT * FROM system_tasks
+    WHERE status = 'active'
+      AND NOT EXISTS (
+        SELECT 1 FROM system_reports r
+        WHERE r.task_id = system_tasks.id AND r.device_id = ? AND r.result IN ('success', 'pending')
+      )
+    ORDER BY created_at ASC
+  `).all(deviceId) as any[]
+
+  for (const r of tasks) {
+    const task = rowToSystemTask(r)
+    if (task.scope.type === 'deviceIds' && !task.scope.deviceIds?.includes(deviceId)) continue
+    if (task.scope.type === 'groups' && !(deviceRow?.group_name && task.scope.groups?.includes(deviceRow.group_name))) continue
+    return {
+      hasTask: true as const,
+      id: task.id,
+      type: task.type,
+      version: task.version,
+      packageUrl: task.packageUrl,
+      sha256: task.sha256,
+      size: task.size,
+      configText: task.configText,
+      action: task.action,
+      force: task.force
+    }
+  }
+  return null
+}
+
+export function recordSystemReport(record: {
+  deviceId: string; taskId: string; type?: string
+  stage: string; result: string; message?: string
+}) {
+  db.prepare(`
+    INSERT INTO system_reports (ts, device_id, task_id, type, stage, result, message)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(new Date().toISOString(), record.deviceId, record.taskId,
+    record.type ?? null, record.stage, record.result, record.message ?? null)
+}
+
+/** 取消任务（终端不再拉取；已下发但未完成的将停在取消态） */
+export function cancelSystemTask(id: string): boolean {
+  const res = db.prepare("UPDATE system_tasks SET status = 'cancelled' WHERE id = ? AND status = 'active'").run(id)
+  return res.changes > 0
+}
+
+/** 某系统任务的设备上报明细（全部记录，按时间倒序） */
+export function listSystemReportsForTask(taskId: string) {
+  const rows = db.prepare(
+    'SELECT ts, device_id, task_id, type, stage, result, message FROM system_reports WHERE task_id = ? ORDER BY id DESC LIMIT 500'
+  ).all(taskId) as any[]
+  return rows.map(r => ({
+    ts: r.ts, deviceId: r.device_id, taskId: r.task_id, type: r.type,
+    stage: r.stage, result: r.result, message: r.message
+  }))
+}
+
+/**
+ * 某系统任务的设备明细（每设备取最新一条，与看板统计口径一致）。
+ * 供看板「触达/成功/失败」数字点击后展开设备列表使用。
+ */
+export function listSystemDeviceResults(taskId: string) {
+  const rows = db.prepare(`
+    SELECT r.ts, r.device_id, r.type, r.stage, r.result, r.message, d.latest_report
+    FROM system_reports r
+    LEFT JOIN devices d ON d.device_id = r.device_id
+    WHERE r.task_id = ? AND r.id IN (
+      SELECT MAX(id) FROM system_reports WHERE task_id = ? GROUP BY device_id
+    )
+    ORDER BY r.ts DESC
+  `).all(taskId, taskId) as any[]
+
+  return rows.map(r => {
+    const latest = parseLatest(r.latest_report)
+    let category: 'success' | 'failed' | 'pending' = 'pending'
+    if (r.result === 'success') category = 'success'
+    else if (r.result === 'fail') category = 'failed'
+    return {
+      deviceId: r.device_id,
+      deviceName: latest?.deviceName ?? '',
+      ts: r.ts, type: r.type, stage: r.stage, result: r.result,
+      message: r.message ?? '', category
+    }
+  })
+}
+
+/** 从设备最近一次状态上报中解析系统管理模块详情（模块名 sysmgr，供状态面板展示） */
+export function getDeviceSystemStatus(deviceId: string): Record<string, any> | null {
+  const row = db.prepare('SELECT latest_report FROM devices WHERE device_id = ?').get(deviceId) as any
+  if (!row) return null
+  const latest = parseLatest(row.latest_report)
+  const mod = latest?.modules?.find(m => m.name === 'sysmgr')
+  return mod ? { status: mod.status, ...(mod.detail ?? {}) } : null
+}
+
+// ---------- 终端配置下发（全局默认 + 按设备覆盖） ----------
+
+export type TerminalConfigScope = 'global' | 'device'
+
+function safeParseJson(text: string): any {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+/** 当前配置版本号（任一配置项增/改/删都会自增，终端据此判断是否需要重新拉取） */
+export function getConfigVersion(): number {
+  const now = new Date().toISOString()
+  db.prepare('INSERT INTO config_meta (id, version, updated_at) VALUES (1, 0, ?) ON CONFLICT(id) DO NOTHING').run(now)
+  const row = db.prepare('SELECT version FROM config_meta WHERE id = 1').get() as any
+  return row?.version ?? 0
+}
+
+/** 配置版本号自增并返回新值 */
+export function bumpConfigVersion(): number {
+  getConfigVersion()
+  db.prepare('UPDATE config_meta SET version = version + 1, updated_at = ? WHERE id = 1')
+    .run(new Date().toISOString())
+  return getConfigVersion()
+}
+
+/** 全局默认配置项（key → 值） */
+export function listGlobalConfig(): Record<string, any> {
+  const rows = db.prepare('SELECT key, value FROM config_settings').all() as any[]
+  const result: Record<string, any> = {}
+  for (const r of rows) result[r.key] = safeParseJson(r.value)
+  return result
+}
+
+/** 各设备的覆盖项（deviceId → { key: 值 }） */
+export function listDeviceConfigAll(): Record<string, Record<string, any>> {
+  const rows = db.prepare('SELECT device_id, key, value FROM device_config_settings').all() as any[]
+  const result: Record<string, Record<string, any>> = {}
+  for (const r of rows) {
+    if (!result[r.device_id]) result[r.device_id] = {}
+    result[r.device_id][r.key] = safeParseJson(r.value)
+  }
+  return result
+}
+
+/**
+ * 某设备的有效配置（终端拉取用）：设备覆盖 > 全局默认；
+ * plugin.* 键拆分为 pluginItems 嵌套结构（{ nginx: { enabled: true } }）。
+ */
+export function getEffectiveConfigForDevice(deviceId: string) {
+  const merged: Record<string, any> = { ...listGlobalConfig() }
+
+  if (deviceId) {
+    const rows = db.prepare('SELECT key, value FROM device_config_settings WHERE device_id = ?').all(deviceId) as any[]
+    for (const r of rows) merged[r.key] = safeParseJson(r.value)
+  }
+
+  const items: Record<string, any> = {}
+  const pluginItems: Record<string, Record<string, any>> = {}
+  for (const [key, value] of Object.entries(merged)) {
+    if (key.startsWith('plugin.')) {
+      const parts = key.split('.')
+      const pluginId = parts[1]
+      const prop = parts.slice(2).join('.')
+      if (!pluginId || !prop) continue
+      if (!pluginItems[pluginId]) pluginItems[pluginId] = {}
+      pluginItems[pluginId][prop] = value
+    } else {
+      items[key] = value
+    }
+  }
+
+  return { version: getConfigVersion(), items, pluginItems }
+}
+
+/** 写入一条配置项（scope=device 时需传 deviceId），返回新的配置版本号 */
+export function setConfig(scope: TerminalConfigScope, deviceId: string, key: string, value: any): number {
+  const now = new Date().toISOString()
+  if (scope === 'device') {
+    db.prepare(`
+      INSERT INTO device_config_settings (device_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(device_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    `).run(deviceId, key, JSON.stringify(value), now)
+  } else {
+    db.prepare(`
+      INSERT INTO config_settings (key, value, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    `).run(key, JSON.stringify(value), now)
+  }
+  return bumpConfigVersion()
+}
+
+/** 删除一条配置项（删除后终端回落为本地配置或更外层的值），返回新的配置版本号 */
+export function deleteConfig(scope: TerminalConfigScope, deviceId: string, key: string): number {
+  if (scope === 'device') {
+    db.prepare('DELETE FROM device_config_settings WHERE device_id = ? AND key = ?').run(deviceId, key)
+  } else {
+    db.prepare('DELETE FROM config_settings WHERE key = ?').run(key)
+  }
+  return bumpConfigVersion()
 }

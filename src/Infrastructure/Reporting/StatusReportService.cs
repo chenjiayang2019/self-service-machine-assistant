@@ -11,7 +11,8 @@ namespace ThisDLL.Infrastructure.Reporting
     /// <summary>
     /// 状态上报服务：定时采集系统与硬件模块状态并上报管理端。
     /// - 上报频率/开关读取自 Settings.Reporting（保存即热生效，无需重启）
-    /// - 失败按指数退避重试，离线时写入本地 JSONL 队列，恢复后按序补传
+    /// - 上报周期默认 1 分钟；单轮失败后重试 2 次，仍失败则写入本地 JSONL 离线队列，恢复后按序补传
+    /// - 连接状态切换（断开/恢复）通过 ConnectionChanged 事件对外通知，供 UI 弹右下角提示
     /// - 管理端响应 nextIntervalSec 可临时覆盖上报周期
     /// </summary>
     public sealed class StatusReportService : IDisposable
@@ -20,11 +21,18 @@ namespace ThisDLL.Infrastructure.Reporting
         private const string StateFileName = "report-state.json";
         private const int CatchUpBatchSize = 50;
 
+        /// <summary>单轮上报失败后的重试次数（共 1 + N 次尝试）</summary>
+        private const int ReportRetries = 2;
+
+        /// <summary>重试间隔（毫秒），须能容纳在 1 分钟上报周期内</summary>
+        private const int RetryDelayMs = 3000;
+
         private static readonly HttpClient HttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All)
         };
 
         private readonly Settings _settings;
@@ -39,6 +47,15 @@ namespace ThisDLL.Infrastructure.Reporting
         private long _seq;
         private int _consecutiveFailures;
         private DateTime? _lastSuccessTime;
+
+        /// <summary>与控制中心的连接状态：-1=未知 0=断开 1=连接（仅在已配置上报地址时维护）</summary>
+        private int _connectionState = -1;
+
+        /// <summary>
+        /// 与控制中心的连接状态变化回调：true=已恢复连接，false=已断开。
+        /// 仅在状态发生切换时触发一次（重连成功后才会再次提示），供 UI 弹右下角提示。
+        /// </summary>
+        public event Action<bool> ConnectionChanged;
 
         public StatusReportService(Settings settings, Logger logger,
             ServerConfigService serverConfigService, IEnumerable<IHardwareStatusProvider> providers)
@@ -76,11 +93,39 @@ namespace ThisDLL.Infrastructure.Reporting
                 intervalSec = reporting?.IntervalSec ?? 60,
                 deviceId = MachineId.Get(),
                 lastSuccessTime = _lastSuccessTime,
+                connected = _connectionState == 1,
                 consecutiveFailures = _consecutiveFailures,
                 queueLength = CountQueue(),
                 baseUrl = _serverConfigService.ResolveBaseUrl(),
                 providers = _providers.Select(p => p.ModuleName).ToList()
             };
+        }
+
+        // ---------- 连接状态 ----------
+
+        /// <summary>
+        /// 更新与控制中心的连接状态；仅在状态切换时回调一次。
+        /// 启动后首次即成功不提示（属正常态）；其余由连通切到断开、由断开恢复到连通都会提示。
+        /// </summary>
+        private void UpdateConnectionState(bool connected)
+        {
+            var target = connected ? 1 : 0;
+            var previous = Interlocked.Exchange(ref _connectionState, target);
+            if (previous == target) return;
+            if (previous == -1 && connected) return;
+
+            _logger.Info(connected
+                ? "[Report] 已恢复与控制中心的连接"
+                : "[Report] 已断开与控制中心的连接");
+
+            try
+            {
+                ConnectionChanged?.Invoke(connected);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug($"[Report] 连接状态回调异常（已忽略）：{ex.Message}");
+            }
         }
 
         // ---------- 主循环 ----------
@@ -142,6 +187,17 @@ namespace ThisDLL.Infrastructure.Reporting
             }
 
             var success = await PostReportAsync(baseUrl, json, token);
+
+            // 单轮上报失败后最多重试 2 次（抵抗瞬时网络抖动，避免误判断线）
+            for (var attempt = 0; !success && attempt < ReportRetries; attempt++)
+            {
+                if (token.IsCancellationRequested) break;
+                await SafeDelayAsync(RetryDelayMs, token);
+                if (token.IsCancellationRequested) break;
+                _logger.Debug($"[Report] 上报失败，第 {attempt + 1}/{ReportRetries} 次重试…");
+                success = await PostReportAsync(baseUrl, json, token);
+            }
+
             if (success)
             {
                 Interlocked.Exchange(ref _consecutiveFailures, 0);
@@ -152,7 +208,13 @@ namespace ThisDLL.Infrastructure.Reporting
             {
                 var failures = Interlocked.Increment(ref _consecutiveFailures);
                 Enqueue(json);
-                _logger.Warning($"[Report] 上报失败（连续第 {failures} 次），已入离线队列（当前 {CountQueue()} 条）");
+                _logger.Warning($"[Report] 上报失败（连续第 {failures} 次，已重试 {ReportRetries} 次），已入离线队列（当前 {CountQueue()} 条）");
+            }
+
+            // 仅在已配置上报地址时维护连接状态并对外提示（未配置控制中心时不打扰用户）
+            if (!string.IsNullOrEmpty(baseUrl))
+            {
+                UpdateConnectionState(success);
             }
 
             if (!catchUpOk)
@@ -166,6 +228,7 @@ namespace ThisDLL.Infrastructure.Reporting
             var report = new StatusReport
             {
                 DeviceId = MachineId.Get(),
+                DeviceName = _settings.Reporting?.DeviceName ?? "",
                 AppVersion = typeof(StatusReportService).Assembly.GetName().Version?.ToString(3) ?? "1.0.0",
                 Timestamp = DateTime.Now,
                 Seq = Interlocked.Increment(ref _seq)

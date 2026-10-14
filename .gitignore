@@ -35,6 +35,13 @@ plugins/cameras/*/*.deps.json
 plugins/cameras/*/*.runtimeconfig.json
 plugins/cameras/*/obj/
 plugins/cameras/*/bin/
+# App plugin build/deployment outputs (plugin projects output beside manifest)
+plugins/apps/*/*.dll
+plugins/apps/*/*.pdb
+plugins/apps/*/*.deps.json
+plugins/apps/*/*.runtimeconfig.json
+plugins/apps/*/obj/
+plugins/apps/*/bin/
 # WorkBuddy project-local metadata
 .workbuddy/
 

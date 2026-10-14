@@ -1,0 +1,10 @@
+{
+  "id": "system",
+  "name": "系统管理插件",
+  "contractVersion": "1.0",
+  "assembly": "SystemPlugin.dll",
+  "type": "ThisDLL.Plugin.SysMgr.SystemPlugin",
+  "priority": 11,
+  "enabled": true,
+  "settingsPage": "settings.html"
+}

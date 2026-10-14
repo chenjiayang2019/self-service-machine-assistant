@@ -1,0 +1,10 @@
+{
+  "id": "nginx",
+  "name": "nginx 运行插件",
+  "contractVersion": "1.0",
+  "assembly": "NginxPlugin.dll",
+  "type": "ThisDLL.Plugin.Nginx.NginxPlugin",
+  "priority": 10,
+  "enabled": true,
+  "settingsPage": "settings.html"
+}

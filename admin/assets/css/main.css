@@ -39,21 +39,63 @@ a { color: inherit; text-decoration: none; }
 .page-title { margin: 6px 0 4px; font-size: 22px; font-weight: 700; }
 .page-sub { margin: 0 0 18px; color: var(--text-2); font-size: 13px; }
 
+/* ---------- 布局：经典后台（深色侧边栏 + 顶部 header + 内容区） ---------- */
+.shell { display: flex; min-height: 100vh; }
+
+.sidebar {
+  width: 224px; flex: 0 0 224px; background: #1e293b;
+  display: flex; flex-direction: column; padding: 18px 12px;
+  position: sticky; top: 0; height: 100vh;
+}
+.sidebar .brand {
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 8px 18px; font-size: 16px; font-weight: 700; color: #f1f5f9;
+}
+.sidebar .brand-logo {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 8px; flex: 0 0 30px;
+  background: var(--primary); color: #fff; font-size: 15px; font-weight: 700;
+}
+.sidebar-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.sidebar-nav .nav-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 8px; color: #cbd5e1; font-size: 14px;
+}
+.sidebar-nav .nav-item svg { width: 18px; height: 18px; flex: 0 0 18px; opacity: .85; }
+.sidebar-nav .nav-item:hover { background: rgba(148, 163, 184, .14); color: #f1f5f9; }
+.sidebar-nav .nav-item.router-link-active {
+  background: var(--primary); color: #fff; font-weight: 600;
+}
+.sidebar-nav .nav-item.router-link-active svg { opacity: 1; }
+.sidebar-foot {
+  padding: 14px 10px 2px; border-top: 1px solid rgba(148, 163, 184, .18);
+  color: #94a3b8; font-size: 12px;
+}
+
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
 .topbar {
-  background: var(--card);
-  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  height: 60px; padding: 0 24px; background: var(--card);
+  border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20;
 }
-.topbar-inner {
-  max-width: 1100px; margin: 0 auto; padding: 0 16px;
-  display: flex; align-items: center; gap: 24px; height: 52px;
+.topbar-title { margin: 0; font-size: 18px; font-weight: 700; }
+.breadcrumb { color: var(--text-2); font-size: 12px; margin-top: 2px; }
+.topbar-right { display: flex; align-items: center; gap: 14px; }
+.user-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--text-2); font-size: 13px;
 }
-.brand { font-weight: 700; font-size: 15px; }
-.topnav { display: flex; gap: 4px; }
-.topnav a {
-  padding: 6px 12px; border-radius: 6px; color: var(--text-2); font-size: 14px;
+.user-chip .dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--ok);
 }
-.topnav a:hover { background: var(--bg); color: var(--text); }
-.topnav a.router-link-active { background: #eff6ff; color: var(--primary); font-weight: 600; }
+.topbar .logout {
+  padding: 7px 14px; border: 1px solid var(--border); border-radius: 8px;
+  background: #fff; font-size: 13px; color: var(--text); cursor: pointer;
+}
+.topbar .logout:hover { background: var(--bg); }
+
+.content { flex: 1; min-width: 0; }
 
 .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 16px; }
 .stat {
@@ -87,6 +129,13 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .btn.ghost { background: #f1f5f9; color: var(--text); }
 .btn.ghost:hover { background: #e2e8f0; }
 
+/* 可点击数字（看板指标 → 展开明细） */
+.link-num {
+  background: none; border: none; padding: 0; font: inherit; color: inherit;
+  cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.link-num:hover { color: var(--primary); }
+
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }
 .form-item { display: flex; flex-direction: column; gap: 6px; }
 .form-item.full { grid-column: 1 / -1; }
@@ -109,7 +158,68 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 .empty { color: var(--text-2); text-align: center; padding: 24px 0; font-size: 13px; }
 
-@media (max-width: 760px) {
+/* ---------- 公共组件：提示 / 弹窗 / 分页 ---------- */
+.toast {
+  position: fixed; right: 20px; bottom: 20px; z-index: 60;
+  padding: 10px 16px; border-radius: 8px; font-size: 13px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .18); max-width: 420px;
+}
+.toast.ok { background: var(--ok); color: #fff; }
+.toast.err { background: var(--err); color: #fff; }
+
+.modal-mask {
+  position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, .45);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 40px 16px; overflow-y: auto;
+}
+.modal { width: 100%; background: var(--card); border-radius: 12px; border: 1px solid var(--border); }
+.modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px; border-bottom: 1px solid var(--border);
+}
+.modal-head h3 { margin: 0; font-size: 16px; }
+.modal-close {
+  border: none; background: transparent; font-size: 20px; line-height: 1;
+  color: var(--text-2); cursor: pointer;
+}
+.modal-close:hover { color: var(--text); }
+.modal-body { padding: 18px 20px; }
+.modal-foot {
+  padding: 14px 20px; border-top: 1px solid var(--border);
+  display: flex; gap: 10px; justify-content: flex-end;
+}
+
+.pager {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin-top: 14px;
+}
+.pager-info { color: var(--text-2); font-size: 12px; }
+.pager-btns { display: flex; gap: 8px; }
+
+/* ---------- 列表工具条 ---------- */
+.toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.toolbar input, .toolbar select {
+  padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
+  font-size: 13px; font-family: inherit; background: #fff; color: var(--text); min-width: 150px;
+}
+.toolbar .spacer { flex: 1; }
+.table-wrap { overflow-x: auto; }
+
+.btn.ghost:disabled { background: #f1f5f9; color: #94a3b8; }
+
+@media (max-width: 900px) {
+  .shell { flex-direction: column; }
+  .sidebar {
+    width: 100%; flex: none; flex-direction: row; align-items: center;
+    flex-wrap: wrap; gap: 8px; position: static; height: auto; padding: 10px 12px;
+  }
+  .sidebar .brand { padding: 0 8px 0 0; }
+  .sidebar-nav { flex-direction: row; flex-wrap: wrap; }
+  .sidebar-nav .nav-item { padding: 8px 10px; }
+  .sidebar-foot { border-top: none; padding: 0; }
+  .topbar { height: auto; flex-wrap: wrap; padding: 12px 14px; gap: 10px; }
+  .topbar-right { gap: 10px; }
+  .container { padding: 16px 12px 32px; }
   .stat-grid { grid-template-columns: repeat(2, 1fr); }
   .form-grid { grid-template-columns: 1fr; }
 }

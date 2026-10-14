@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0-windows</TargetFramework>
+    <AssemblyName>SystemPlugin</AssemblyName>
+    <RootNamespace>ThisDLL.Plugin.SysMgr</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- 直接输出到插件部署目录（manifest.json 同级），构建即部署 -->
+    <OutputPath>..\..\..\plugins\apps\system\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 插件只引用抽象契约工程，禁止引用主程序 ThisDLL -->
+    <ProjectReference Include="..\..\..\src\PluginAbstractions\ThisDLL.Plugin.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

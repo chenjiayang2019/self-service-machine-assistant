@@ -38,7 +38,8 @@ namespace ThisDLL.Infrastructure.Http
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             WriteIndented = false,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All)
         };
 
         private static readonly byte[] PingBytes = Encoding.UTF8.GetBytes(PingMessage);
@@ -289,6 +290,9 @@ namespace ThisDLL.Infrastructure.Http
 
         private void HandleCustomMessage(string data)
         {
+            // 收到客户端命令统一输出日志，便于排查指令下发链路
+            _logger?.Info($"[WebSocket] Received command from {_clientId}: {data}");
+
             try
             {
                 var request = JsonSerializer.Deserialize<WebSocketRequest>(data, JsonOptions);

@@ -65,6 +65,23 @@ namespace ThisDLL.UI.Forms
             }
         }
 
+        /// <summary>通知页面刷新（nginx 内容更新后由 NginxService 调用）</summary>
+        public void Reload()
+        {
+            try
+            {
+                if (_webView?.CoreWebView2 != null)
+                {
+                    _webView.CoreWebView2.Reload();
+                    _logger?.Info("[Fullscreen] 页面已刷新（nginx 内容更新）");
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error("刷新全屏页面失败", ex);
+            }
+        }
+
         private void FullscreenBrowserForm_FormClosing(object sender, FormClosingEventArgs e)
         {
             var authorized = _allowClose ||

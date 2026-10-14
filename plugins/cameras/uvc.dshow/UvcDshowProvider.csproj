@@ -16,7 +16,7 @@
   <ItemGroup>
     <PackageReference Include="OpenCvSharp4" Version="4.9.0.20240103" />
     <PackageReference Include="System.Management" Version="6.0.0" />
-    <ProjectReference Include="..\..\..\src\CameraAbstractions\ThisDLL.Camera.Abstractions.csproj" />
+    <ProjectReference Include="..\_contracts\ThisDLL.Camera.Abstractions.csproj" Private="false" />
   </ItemGroup>
 
 </Project>

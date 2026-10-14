@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>nginx 运行插件设置</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+            color: #1b1b1b;
+            background: #fff;
+            padding: 4px 2px 20px;
+            font-size: 13px;
+        }
+
+        .toolbar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+        }
+
+        .plugin-name { font-weight: 600; }
+
+        .btn {
+            padding: 7px 16px;
+            border: 1px solid #d0d0d0;
+            border-radius: 6px;
+            font-size: 13px;
+            font-family: inherit;
+            cursor: pointer;
+            background: #fff;
+            color: #1b1b1b;
+        }
+
+        .btn:hover { background: #f5f5f5; }
+        .btn-primary { background: #0067c0; border-color: #0067c0; color: #fff; }
+        .btn-primary:hover { background: #005ba1; }
+
+        .status { font-size: 12px; color: #767676; }
+
+        .card {
+            border: 1px solid #e6e6e6;
+            border-radius: 10px;
+            padding: 18px 20px;
+            max-width: 680px;
+        }
+
+        .set-item { margin-bottom: 14px; }
+
+        .set-item label.set-label {
+            display: block;
+            font-size: 13px;
+            color: #555;
+            margin-bottom: 6px;
+        }
+
+        .set-item input[type="text"],
+        .set-item input[type="number"] {
+            padding: 8px 10px;
+            border: 1px solid #d0d0d0;
+            border-radius: 6px;
+            font-size: 13px;
+            font-family: inherit;
+            background: #fff;
+            width: 100%;
+            max-width: 420px;
+        }
+
+        .set-item input.short { width: 120px; }
+
+        .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }
+        .check-row input { width: 16px; height: 16px; }
+
+        .hint { font-size: 12px; color: #999; margin-top: 14px; line-height: 1.6; }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <span class="plugin-name" id="pluginName">nginx 运行插件</span>
+        <span style="color:#999; font-size:12px;">私有配置 config.json，保存后自动热生效（无需重启）</span>
+        <button class="btn btn-primary" onclick="saveConfig()">保存配置</button>
+        <button class="btn" onclick="loadConfig()">重新加载</button>
+        <span class="status" id="statusText"></span>
+    </div>
+
+    <div class="card">
+        <div class="check-row">
+            <label><input type="checkbox" id="cfg_enabled" /> 启用 nginx 运行插件（关闭后不拉取任务、不控制进程）</label>
+        </div>
+        <div class="set-item">
+            <label class="set-label">监听端口</label>
+            <input class="short" type="number" id="cfg_port" min="1" max="65535" value="8082" />
+        </div>
+        <div class="set-item">
+            <label class="set-label">web 内容根目录（相对主程序目录，或绝对路径）</label>
+            <input type="text" id="cfg_rootDir" value="wwwroot" />
+        </div>
+        <div class="set-item">
+            <label class="set-label">nginx 可执行文件路径（留空则优先 主程序目录\nginx\nginx.exe，否则取 PATH）</label>
+            <input type="text" id="cfg_executablePath" placeholder="留空自动探测" />
+        </div>
+        <div class="set-item">
+            <label class="set-label">nginx.conf 路径（留空则使用运行时自动生成的配置）</label>
+            <input type="text" id="cfg_confPath" placeholder="留空自动生成" />
+        </div>
+        <div class="set-item">
+            <label class="set-label">空闲阈值（分钟）：无用户操作超过该时长才执行升级/配置下发</label>
+            <input class="short" type="number" id="cfg_idleMinutes" min="1" max="120" value="5" />
+        </div>
+        <div class="set-item">
+            <label class="set-label">任务检测周期（秒）</label>
+            <input class="short" type="number" id="cfg_checkIntervalSec" min="5" max="3600" value="30" />
+        </div>
+        <div class="check-row">
+            <label><input type="checkbox" id="cfg_autoReloadPage" checked /> 更新完成后自动刷新全屏页面</label>
+        </div>
+        <div class="hint">
+            此页面由 nginx 插件自带（settings.html），读写插件私有配置 config.json；
+            内容更新与配置下发由后台（管理端）在自助机无人使用时自动执行。
+        </div>
+    </div>
+
+    <script>
+        const params = new URLSearchParams(location.search);
+        const pluginId = 'nginx';
+        const apiKey = params.get('apiKey') || 'default-api-key';
+        const authHeaders = { 'Api-Key': apiKey };
+
+        function setStatus(text, ok) {
+            const el = document.getElementById('statusText');
+            el.textContent = text;
+            el.style.color = ok ? '#0f7b0f' : '#d13438';
+        }
+
+        async function loadConfig() {
+            try {
+                const res = await fetch(`/plugins/${pluginId}/config`, { headers: authHeaders });
+                const data = await res.json();
+                if (data.status !== 'success') throw new Error(data.message || '加载失败');
+                const cfg = data.data || {};
+                document.getElementById('cfg_enabled').checked = cfg.enabled === true;
+                document.getElementById('cfg_port').value = cfg.port || 8082;
+                document.getElementById('cfg_rootDir').value = cfg.rootDir || 'wwwroot';
+                document.getElementById('cfg_executablePath').value = cfg.executablePath || '';
+                document.getElementById('cfg_confPath').value = cfg.confPath || '';
+                document.getElementById('cfg_idleMinutes').value = cfg.idleMinutes || 5;
+                document.getElementById('cfg_checkIntervalSec').value = cfg.checkIntervalSec || 30;
+                document.getElementById('cfg_autoReloadPage').checked = cfg.autoReloadPage !== false;
+                setStatus('配置已加载', true);
+            } catch (e) {
+                setStatus('加载失败: ' + e.message, false);
+            }
+        }
+
+        async function saveConfig() {
+            const payload = {
+                enabled: document.getElementById('cfg_enabled').checked,
+                port: parseInt(document.getElementById('cfg_port').value, 10) || 8082,
+                rootDir: document.getElementById('cfg_rootDir').value.trim() || 'wwwroot',
+                executablePath: document.getElementById('cfg_executablePath').value.trim(),
+                confPath: document.getElementById('cfg_confPath').value.trim(),
+                idleMinutes: parseInt(document.getElementById('cfg_idleMinutes').value, 10) || 5,
+                checkIntervalSec: parseInt(document.getElementById('cfg_checkIntervalSec').value, 10) || 30,
+                autoReloadPage: document.getElementById('cfg_autoReloadPage').checked
+            };
+            try {
+                const res = await fetch(`/plugins/${pluginId}/config`, {
+                    method: 'POST',
+                    headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders),
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (data.status !== 'success') throw new Error(data.message || '保存失败');
+                setStatus('已保存，稍后自动生效', true);
+            } catch (e) {
+                setStatus('保存失败: ' + e.message, false);
+            }
+        }
+
+        loadConfig();
+    </script>
+</body>
+</html>

@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using System.Threading;
 using ThisDLL.Core.Services;
 using ThisDLL.Core.Services.Upgrade;
@@ -10,6 +12,7 @@ using ThisDLL.Infrastructure.Handlers;
 using ThisDLL.Infrastructure.Reporting;
 using ThisDLL.Infrastructure.Camera.Engine;
 using ThisDLL.Infrastructure.Camera.Plugin;
+using ThisDLL.Infrastructure.Plugin;
 
 namespace ThisDLL.Infrastructure.Http
 {
@@ -24,7 +27,7 @@ namespace ThisDLL.Infrastructure.Http
         private const int BufferSize = 8192;
 
         private const string HtmlContentType = "text/html; charset=utf-8";
-        private const string JsonContentType = "application/json";
+        private const string JsonContentType = "application/json; charset=utf-8";
         private const string MjpegContentType = "multipart/x-mixed-replace; boundary=frame";
         private const string JpegContentType = "image/jpeg";
         private const string FrameBoundary = "--frame\r\n";
@@ -39,14 +42,16 @@ namespace ThisDLL.Infrastructure.Http
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             PropertyNameCaseInsensitive = true,
             WriteIndented = false,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
         };
 
         private static readonly JsonSerializerOptions PascalCaseOptions = new()
         {
             PropertyNameCaseInsensitive = true,
             WriteIndented = false,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
         };
 
         private static readonly byte[] FrameBoundaryBytes = Encoding.ASCII.GetBytes(FrameBoundary);
@@ -88,6 +93,7 @@ namespace ThisDLL.Infrastructure.Http
         private WebSocketServer _webSocketServer;
         private ICameraHandler _cameraHandler;
         private readonly CameraPluginHost _pluginHost;
+        private readonly AppPluginHost _appPluginHost;
         private bool _disposed;
         private long _totalRequests;
         private long _failedRequests;
@@ -102,7 +108,8 @@ namespace ThisDLL.Infrastructure.Http
         public HttpServer(Settings settings, Logger logger, DeviceManager deviceManager,
             ServerConfigService serverConfigService = null,
             StatusReportService reportService = null,
-            UpgradeService upgradeService = null)
+            UpgradeService upgradeService = null,
+            AppPluginHost appPluginHost = null)
         {
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -110,6 +117,7 @@ namespace ThisDLL.Infrastructure.Http
             _serverConfigService = serverConfigService ?? new ServerConfigService(_settings, _logger);
             _reportService = reportService;
             _upgradeService = upgradeService;
+            _appPluginHost = appPluginHost;
             _systemInfoProvider = new SystemInfoProvider();
             _requestSemaphore = new SemaphoreSlim(MaxConcurrentRequests);
             _frameIntervalMs = 1000 / DefaultTargetFps;
@@ -188,6 +196,7 @@ namespace ThisDLL.Infrastructure.Http
             _routeCache["GET:/system/server-config"] = HandleServerConfigGetAsync;
             _routeCache["POST:/system/server-config/verify"] = HandleServerConfigVerifyAsync;
             _routeCache["POST:/system/server-config"] = HandleServerConfigSaveAsync;
+            _routeCache["POST:/system/report-name"] = HandleReportNameSaveAsync;
             _routeCache["GET:/report/status"] = HandleReportStatusAsync;
             _routeCache["GET:/upgrade/status"] = HandleUpgradeStatusAsync;
             _routeCache["POST:/upgrade/check-now"] = HandleUpgradeCheckNowAsync;
@@ -396,6 +405,24 @@ namespace ThisDLL.Infrastructure.Http
                 var providerId = path.Substring("camera/plugins/".Length,
                     path.Length - "camera/plugins/".Length - "/config".Length);
                 await HandlePluginConfigPostAsync(context, Uri.UnescapeDataString(providerId));
+                return true;
+            }
+
+            // 应用插件私有配置：GET|POST plugins/{pluginId}/config（需 Api-Key）
+            if (pathLower.StartsWith("plugins/") && pathLower.EndsWith("/config") &&
+                (context.Request.HttpMethod == "GET" || context.Request.HttpMethod == "POST"))
+            {
+                var pluginId = path.Substring("plugins/".Length,
+                    path.Length - "plugins/".Length - "/config".Length);
+                pluginId = Uri.UnescapeDataString(pluginId);
+                if (context.Request.HttpMethod == "GET")
+                {
+                    await HandleAppPluginConfigGetAsync(context, pluginId);
+                }
+                else
+                {
+                    await HandleAppPluginConfigPostAsync(context, pluginId);
+                }
                 return true;
             }
 
@@ -743,6 +770,44 @@ namespace ThisDLL.Infrastructure.Http
             }
         }
 
+        private async Task HandleReportNameSaveAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            try
+            {
+                var body = await ReadRequestBodyAsync(context);
+                using var doc = JsonDocument.Parse(body);
+
+                var deviceName = doc.RootElement.TryGetProperty("deviceName", out var n) ? n.GetString() : null;
+
+                var (success, message) = _serverConfigService.SaveReportName(deviceName);
+
+                if (success)
+                {
+                    // 名称变更后立即触发一次上报，管理端尽快看到新名称
+                    _reportService?.TriggerNow();
+                }
+
+                await SendJsonResponseAsync(context, success ? HttpStatusCode.OK : HttpStatusCode.BadRequest,
+                    new { status = success ? "success" : "error", message });
+            }
+            catch (JsonException)
+            {
+                await SendBadRequestAsync(context, "Invalid JSON format");
+            }
+            catch (Exception ex)
+            {
+                _logger.Error("[ServerConfig] Save report name error", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
         private async Task HandleReportStatusAsync(HttpListenerContext context, string path)
         {
             if (!ValidateApiKey(context.Request))
@@ -936,8 +1001,19 @@ namespace ThisDLL.Infrastructure.Http
             var fileName = Uri.UnescapeDataString(path.Substring(slash + 1));
 
             // 静态资源与 /stream/ 同级公开（本机 localhost 场景），不要求 Api-Key
-            if (_pluginHost == null ||
-                !_pluginHost.TryGetPluginFile(providerId, fileName, out var filePath))
+            // 先试摄像头插件目录，未命中再试通用应用插件目录（应用插件不影响摄像头分支）
+            string filePath = null;
+            var resolved = false;
+            if (_pluginHost != null && _pluginHost.TryGetPluginFile(providerId, fileName, out filePath))
+            {
+                resolved = true;
+            }
+            else if (_appPluginHost != null && _appPluginHost.TryGetPluginFile(providerId, fileName, out filePath))
+            {
+                resolved = true;
+            }
+
+            if (!resolved)
             {
                 await SendNotFoundAsync(context, $"Plugin file not found: {providerId}/{fileName}");
                 return;
@@ -1043,6 +1119,76 @@ namespace ThisDLL.Infrastructure.Http
             }
         }
 
+        private async Task HandleAppPluginConfigGetAsync(HttpListenerContext context, string pluginId)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            if (_appPluginHost == null)
+            {
+                await SendBadRequestAsync(context, "App plugin host disabled");
+                return;
+            }
+
+            var json = _appPluginHost.GetPluginConfigJson(pluginId);
+            if (json == null)
+            {
+                // 未创建过私有配置：返回空对象，由插件设置页提供默认值
+                await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                    new { status = "success", data = new { } });
+                return;
+            }
+
+            await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                new { status = "success", data = System.Text.Json.JsonDocument.Parse(json).RootElement.Clone() });
+        }
+
+        private async Task HandleAppPluginConfigPostAsync(HttpListenerContext context, string pluginId)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            if (_appPluginHost == null)
+            {
+                await SendBadRequestAsync(context, "App plugin host disabled");
+                return;
+            }
+
+            try
+            {
+                var body = await ReadRequestBodyAsync(context);
+                using var doc = System.Text.Json.JsonDocument.Parse(body); // 校验 JSON 合法性
+                var pretty = System.Text.Json.JsonSerializer.Serialize(
+                    doc.RootElement.Clone(),
+                    new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+
+                _appPluginHost.SavePluginConfigJson(pluginId, pretty);
+                await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                    new { status = "success", message = "配置已保存，稍后自动生效" });
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                await SendBadRequestAsync(context, "Invalid JSON format");
+            }
+            catch (InvalidOperationException ex)
+            {
+                await SendNotFoundAsync(context, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error($"[AppPluginConfig] 保存失败：{pluginId}", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
         private async Task HandleSystemSettingsGetAsync(HttpListenerContext context, string path)
         {
             if (!ValidateApiKey(context.Request))
@@ -1070,6 +1216,10 @@ namespace ThisDLL.Infrastructure.Http
                         enabled = _settings.Upgrade?.Enabled ?? false,
                         checkIntervalMin = _settings.Upgrade?.CheckIntervalMin ?? 30,
                         downloadSpeedLimitKBps = _settings.Upgrade?.DownloadSpeedLimitKBps ?? 0
+                    },
+                    notification = new
+                    {
+                        showConnectionToast = _settings.Notification?.ShowConnectionToast ?? true
                     }
                 }
             });
@@ -1170,6 +1320,17 @@ namespace ThisDLL.Infrastructure.Http
 
                 // 开机自启：写注册表并持久化
                 _settings.SetAutoStart(autoStart);
+
+                // 通知提示配置（选填段，缺省保持不变）
+                if (root.TryGetProperty("notification", out var notificationEl) && notificationEl.ValueKind == JsonValueKind.Object)
+                {
+                    _settings.Notification ??= new NotificationSettings();
+                    if (notificationEl.TryGetProperty("showConnectionToast", out var toastEl))
+                    {
+                        _settings.Notification.ShowConnectionToast = toastEl.ValueKind == JsonValueKind.True;
+                    }
+                }
+
                 _settings.Save();
 
                 _logger.Info($"[Settings] 已通过管理控制台更新设置（portChanged={portChanged}, autoStart={autoStart}, upgradeChanged={upgradeChanged}）");

@@ -13,6 +13,8 @@ namespace ThisDLL.Core.Services
         public string Channel { get; set; } = "auto";
         public bool ReportingEnabled { get; set; }
         public int ReportIntervalSec { get; set; } = 60;
+        /// <summary>终端显示名称（随状态上报发送）</summary>
+        public string DeviceName { get; set; } = "";
     }
 
     /// <summary>单个地址的连通性探测结果</summary>
@@ -65,8 +67,28 @@ namespace ThisDLL.Core.Services
                 ExtranetUrl = _settings.ServerConfig?.ExtranetUrl ?? "",
                 Channel = _settings.ServerConfig?.Channel ?? "auto",
                 ReportingEnabled = _settings.Reporting?.Enabled ?? false,
-                ReportIntervalSec = _settings.Reporting?.IntervalSec ?? 60
+                ReportIntervalSec = _settings.Reporting?.IntervalSec ?? 60,
+                DeviceName = _settings.Reporting?.DeviceName ?? ""
             };
+        }
+
+        /// <summary>
+        /// 保存终端显示名称（随状态上报发送）。不校验连通性，可单独修改，保存后立即生效。
+        /// </summary>
+        public (bool Success, string Message) SaveReportName(string deviceName)
+        {
+            var name = (deviceName ?? "").Trim();
+            if (name.Length > 64)
+            {
+                return (false, "名称长度不能超过 64 个字符");
+            }
+
+            _settings.Reporting ??= new ReportingSettings();
+            _settings.Reporting.DeviceName = name;
+            _settings.Save();
+
+            _logger.Info($"[ServerConfig] 上报名称已保存（{(string.IsNullOrEmpty(name) ? "已清空" : name)}）");
+            return (true, string.IsNullOrEmpty(name) ? "名称已清空" : "名称已保存并生效");
         }
 
         /// <summary>

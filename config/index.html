@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 
 <head>
@@ -512,6 +512,64 @@
             flex-shrink: 0;
         }
 
+        /* 系统设置内的子 tab（常规 / 接口文档） */
+        .subnav {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 18px;
+            border-bottom: 1px solid #e5e5e5;
+            padding-bottom: 10px;
+        }
+
+        .sub-tab {
+            padding: 7px 16px;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            background: transparent;
+            color: #555;
+            font-size: 13px;
+            font-family: inherit;
+            cursor: pointer;
+        }
+
+        .sub-tab:hover {
+            background: #f0f0f0;
+        }
+
+        .sub-tab.active {
+            background: #eaf2fb;
+            border-color: #b7d4ee;
+            color: #0067c0;
+            font-weight: 600;
+        }
+
+        .sub-tab-content {
+            display: none;
+        }
+
+        .sub-tab-content.active {
+            display: block;
+        }
+
+        /* 连接配置：常见系统信息 */
+        .sysinfo-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 12px 24px;
+        }
+
+        .sysinfo-grid .k {
+            font-size: 12px;
+            color: #767676;
+            margin-bottom: 2px;
+        }
+
+        .sysinfo-grid .v {
+            font-size: 13px;
+            color: #1b1b1b;
+            word-break: break-all;
+        }
+
         /* 系统升级页：进度条 */
         .upgrade-progress {
             height: 8px;
@@ -559,10 +617,6 @@
                     <svg viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/></svg>
                     <span>视频流</span>
                 </button>
-                <button class="nav-tab" data-tab="api" onclick="showTab('api')">
-                    <svg viewBox="0 0 24 24"><path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4z"/><path d="M9 4v16"/></svg>
-                    <span>接口文档</span>
-                </button>
                 <div class="nav-group-title">插件</div>
                 <button class="nav-tab" data-tab="plugins" onclick="showTab('plugins')">
                     <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 7V4M14 7V4M10 20v-3M14 20v-3M7 10H4M7 14H4M20 10h-3M20 14h-3"/></svg>
@@ -576,7 +630,7 @@
                 </button>
                 <button class="nav-tab" data-tab="sysconfig" onclick="showTab('sysconfig')">
                     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9L16.9 7.1M7.1 16.9l-2.2 2.2"/></svg>
-                    <span>系统配置</span>
+                    <span>连接配置</span>
                 </button>
                 <button class="nav-tab" data-tab="upgrade" onclick="showTab('upgrade')">
                     <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
@@ -686,6 +740,32 @@
                     <span id="configStatus" style="font-size:12px; color:#666;"></span>
                 </div>
             </div>
+
+            <h3 class="section-title">常见系统信息</h3>
+            <div class="row-card" style="padding:20px 22px;">
+                <div id="sysInfoBody" class="sysinfo-grid">
+                    <div class="loading">加载中...</div>
+                </div>
+                <div style="margin-top:14px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                    <button class="btn" onclick="loadSystemInfo()">刷新信息</button>
+                    <span id="reportStatusBody" class="muted" style="font-size:12px;"></span>
+                </div>
+            </div>
+
+            <h3 class="section-title">上报名称</h3>
+            <div class="row-card" style="padding:20px 22px; max-width:680px;">
+                <div style="margin-bottom:14px;">
+                    <label style="display:block; margin-bottom:6px; color:#333; font-size:13px;">终端显示名称</label>
+                    <input id="reportNameInput" type="text" maxlength="64"
+                        placeholder="如：一号楼大厅自助机（随状态上报发送给管理端）"
+                        style="width:100%; padding:10px; border:1px solid #ddd; border-radius:6px; font-size:13px;" />
+                    <div class="set-hint">留空则管理端仅显示设备 ID；保存后随下一次上报生效</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                    <button class="btn btn-primary" onclick="saveReportName()">保存名称</button>
+                    <span id="reportNameMsg" style="font-size:12px; color:#666;"></span>
+                </div>
+            </div>
         </div>
 
         <div id="upgrade" class="tab-content">
@@ -729,6 +809,13 @@
         </div>
 
         <div id="settings" class="tab-content">
+            <div class="subnav">
+                <button class="sub-tab active" data-subtab="basic" onclick="showSettingsTab('basic')">常规</button>
+                <button class="sub-tab" data-subtab="apidoc" onclick="showSettingsTab('apidoc')">接口文档</button>
+                <button class="sub-tab" data-subtab="notification" onclick="showSettingsTab('notification')">通知</button>
+            </div>
+
+            <div id="settingsBasic" class="sub-tab-content active">
             <div class="section-title">服务</div>
             <div class="row-card" style="padding:18px 20px;">
                 <div class="settings-grid">
@@ -774,9 +861,24 @@
                 <button class="btn btn-primary" id="saveSettingsBtn" style="margin-left:0;" onclick="saveSystemSettings()">保存设置</button>
                 <span id="saveSettingsMsg" class="muted" style="font-size:12px;"></span>
             </div>
-        </div>
+            </div>
 
-        <div id="api" class="tab-content">
+            <div id="settingsNotification" class="sub-tab-content">
+            <div class="section-title">提示信息</div>
+            <div class="row-card" style="padding:18px 20px;">
+                <div class="check-row">
+                    <label><input id="setShowConnectionToast" type="checkbox" /> 显示右下角连接状态提示</label>
+                </div>
+                <div class="set-hint" style="margin-top:8px;">开启后，与控制中心断开或恢复连接时，将在屏幕右下角弹出轻提示；关闭则不显示。</div>
+            </div>
+
+            <div class="actions" style="margin-top:22px; display:flex; align-items:center; gap:12px;">
+                <button class="btn btn-primary" id="saveNotificationBtn" style="margin-left:0;" onclick="saveSystemSettings('notification')">保存通知设置</button>
+                <span id="saveNotificationMsg" class="muted" style="font-size:12px;"></span>
+            </div>
+            </div>
+
+            <div id="settingsApiDoc" class="sub-tab-content">
             <h3 class="section-title">基础接口</h3>
             <div class="api-list">
                 <div class="api-item">
@@ -1118,6 +1220,7 @@
                 <strong>注意：</strong>所有接口（除视频流外）需要在Header中添加: Api-Key: default-api-key<br>
                 deviceIdBase64 是设备ID的Base64编码
             </div>
+            </div>
         </div>
     </div>
     </main>
@@ -1139,12 +1242,23 @@
             devices: '设备列表',
             stream: '视频流',
             plugins: '插件管理',
-            sysconfig: '系统配置',
-            upgrade: '系统升级',
-            api: '接口文档'
+            sysconfig: '连接配置',
+            upgrade: '系统升级'
         };
 
         let upgradeStatusTimer = null;
+
+        // 系统设置内的子 tab 切换（常规 / 接口文档 / 通知）
+        function showSettingsTab(sub) {
+            const targets = { basic: 'settingsBasic', apidoc: 'settingsApiDoc', notification: 'settingsNotification' };
+            const target = targets[sub] || 'settingsBasic';
+            document.querySelectorAll('#settings .sub-tab').forEach(b => {
+                b.classList.toggle('active', b.dataset.subtab === sub);
+            });
+            document.querySelectorAll('#settings .sub-tab-content').forEach(c => c.classList.remove('active'));
+            const el = document.getElementById(target);
+            if (el) el.classList.add('active');
+        }
 
         function showTab(tabId) {
             const target = document.getElementById(tabId);
@@ -1162,6 +1276,8 @@
             if (tabId === 'plugins' && !pluginsLoaded) loadPlugins();
             if (tabId === 'settings') {
                 if (!systemSettingsLoaded) loadSystemSettings();
+                // 子 tab 兜底：无激活项时回到「常规」
+                if (!document.querySelector('#settings .sub-tab-content.active')) showSettingsTab('basic');
             }
             if (tabId === 'upgrade') {
                 startUpgradeStatusPolling();
@@ -1583,10 +1699,90 @@
                     document.getElementById('intranetUrl').value = data.data.intranetUrl || '';
                     document.getElementById('extranetUrl').value = data.data.extranetUrl || '';
                     document.getElementById('reportIntervalSec').value = data.data.reportIntervalSec || 60;
+                    document.getElementById('reportNameInput').value = data.data.deviceName || '';
                 }
                 serverConfigLoaded = true;
+                loadSystemInfo();
             } catch (e) {
                 document.getElementById('configStatus').innerHTML = '<span style="color:#e74c3c;">加载配置失败：' + e.message + '</span>';
+            }
+        }
+
+        // 常见系统信息：一次请求取全（/system/info 的 name 支持 '|' 分隔多个字段）
+        const SYS_INFO_FIELDS = 'computerName|osVersion|OSArchitecture|processorCount|memoryInfo|localTimeZone|systemUptime|currentTime|Manufacturer|SerialNumber';
+        const SYS_INFO_LABELS = {
+            computerName: '计算机名',
+            osVersion: '操作系统',
+            OSArchitecture: '系统架构',
+            processorCount: 'CPU 核数',
+            memoryInfo: '内存',
+            localTimeZone: '时区',
+            systemUptime: '运行时长',
+            currentTime: '当前时间',
+            Manufacturer: '设备厂商',
+            SerialNumber: '序列号'
+        };
+
+        async function loadSystemInfo() {
+            const body = document.getElementById('sysInfoBody');
+            if (!body) return;
+            body.innerHTML = '<div class="loading">加载中...</div>';
+            try {
+                const res = await fetch('/system/info?name=' + encodeURIComponent(SYS_INFO_FIELDS),
+                    { headers: { 'Api-Key': API_KEY } });
+                const data = await res.json();
+                if (data.status !== 'success') throw new Error(data.message || '加载失败');
+                const info = data.data || {};
+                body.innerHTML = SYS_INFO_FIELDS.split('|').map(key => {
+                    let value = info[key];
+                    if (key === 'memoryInfo' && value && typeof value === 'object') {
+                        value = `可用 ${value.totalGB} GB / 堆 ${value.heapGB} GB`;
+                    }
+                    if (value === null || value === undefined || value === '') value = '-';
+                    return `<div><div class="k">${SYS_INFO_LABELS[key] || key}</div><div class="v">${value}</div></div>`;
+                }).join('');
+                loadReportStatus();
+            } catch (e) {
+                body.innerHTML = `<div style="color:#e74c3c; font-size:13px;">系统信息加载失败：${e.message}</div>`;
+            }
+        }
+
+        async function loadReportStatus() {
+            const el = document.getElementById('reportStatusBody');
+            if (!el) return;
+            try {
+                const res = await fetch('/report/status', { headers: { 'Api-Key': API_KEY } });
+                const data = await res.json();
+                const d = data.data || {};
+                if (!d.enabled) {
+                    el.textContent = '状态上报：未启用';
+                    return;
+                }
+                el.textContent = `状态上报：已启用 · 每 ${d.intervalSec}s · 上次成功 ${d.lastSuccessTime ? new Date(d.lastSuccessTime).toLocaleString() : '无'}`;
+            } catch (e) {
+                el.textContent = '';
+            }
+        }
+
+        async function saveReportName() {
+            const msg = document.getElementById('reportNameMsg');
+            const name = document.getElementById('reportNameInput').value.trim();
+            msg.textContent = '保存中...';
+            msg.style.color = '#666';
+            try {
+                const res = await fetch('/system/report-name', {
+                    method: 'POST',
+                    headers: { 'Api-Key': API_KEY, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ deviceName: name })
+                });
+                const data = await res.json();
+                if (data.status !== 'success') throw new Error(data.message || '保存失败');
+                msg.textContent = data.message || '已保存';
+                msg.style.color = '#27ae60';
+                loadReportStatus();
+            } catch (e) {
+                msg.textContent = `保存失败：${e.message}`;
+                msg.style.color = '#e74c3c';
             }
         }
 
@@ -1782,11 +1978,16 @@
             return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
         }
 
+        // /upgrade/status 调用限频：默认 5 分钟一次，任意两次调用间隔不少于 1 分钟
+        const UPGRADE_STATUS_POLL_MS = 5 * 60 * 1000;
+        const UPGRADE_STATUS_MIN_GAP_MS = 60 * 1000;
+        let lastUpgradeStatusAt = 0;
+
         function startUpgradeStatusPolling() {
             loadUpgradeStatus();
             loadUpgradeSettings();
             if (upgradeStatusTimer) return;
-            upgradeStatusTimer = setInterval(loadUpgradeStatus, 3000);
+            upgradeStatusTimer = setInterval(loadUpgradeStatus, UPGRADE_STATUS_POLL_MS);
         }
 
         function stopUpgradeStatusPolling() {
@@ -1796,9 +1997,13 @@
             }
         }
 
-        async function loadUpgradeStatus() {
+        async function loadUpgradeStatus(force) {
             const body = document.getElementById('upgradeStatusBody');
             if (!body) return;
+            // 限频：距上次调用不足 60s 直接跳过（手动触发/首次进入传 force 绕过）
+            const now = Date.now();
+            if (!force && lastUpgradeStatusAt && now - lastUpgradeStatusAt < UPGRADE_STATUS_MIN_GAP_MS) return;
+            lastUpgradeStatusAt = now;
             try {
                 const res = await fetch('/upgrade/status', { headers: { 'Api-Key': API_KEY } });
                 const data = await res.json();
@@ -1848,7 +2053,7 @@
                 if (data.status !== 'success') throw new Error(data.message || '触发失败');
                 msg.textContent = '已触发检测，状态将自动刷新';
                 msg.style.color = 'var(--ok, #0f7b0f)';
-                setTimeout(loadUpgradeStatus, 1200);
+                setTimeout(() => loadUpgradeStatus(true), 1200);
             } catch (e) {
                 msg.textContent = `触发失败：${e.message}`;
                 msg.style.color = '#d13438';
@@ -1938,6 +2143,7 @@
                 document.getElementById('setAutoOpenBrowser').checked = !!d.autoOpenBrowser;
                 document.getElementById('setKiosk').checked = !!d.isKioskMode;
                 document.getElementById('setKioskAddress').value = d.kioskAddress || '';
+                document.getElementById('setShowConnectionToast').checked = !(d.notification && d.notification.showConnectionToast === false);
                 buildDeviceTypeChecks(d.deviceTypes || []);
                 savedApiKey = d.apiKey;
                 systemSettingsLoaded = true;
@@ -1948,10 +2154,11 @@
             }
         }
 
-        async function saveSystemSettings() {
-            const btn = document.getElementById('saveSettingsBtn');
-            const msg = document.getElementById('saveSettingsMsg');
+        async function saveSystemSettings(scope) {
+            const btn = document.getElementById(scope === 'notification' ? 'saveNotificationBtn' : 'saveSettingsBtn');
+            const msg = document.getElementById(scope === 'notification' ? 'saveNotificationMsg' : 'saveSettingsMsg');
             btn.disabled = true;
+            const btnText = btn.textContent;
             btn.textContent = '保存中...';
             msg.textContent = '';
             try {
@@ -1963,7 +2170,10 @@
                     autoOpenBrowser: document.getElementById('setAutoOpenBrowser').checked,
                     isKioskMode: document.getElementById('setKiosk').checked,
                     kioskAddress: document.getElementById('setKioskAddress').value.trim(),
-                    deviceTypes: Array.from(document.querySelectorAll('#setDeviceTypes input:checked')).map(i => i.value)
+                    deviceTypes: Array.from(document.querySelectorAll('#setDeviceTypes input:checked')).map(i => i.value),
+                    notification: {
+                        showConnectionToast: document.getElementById('setShowConnectionToast').checked
+                    }
                 };
                 const res = await fetch('/system/settings', {
                     method: 'POST',
@@ -1988,7 +2198,7 @@
                 msg.style.color = '#d13438';
             } finally {
                 btn.disabled = false;
-                btn.textContent = '保存设置';
+                btn.textContent = btnText;
             }
         }
 

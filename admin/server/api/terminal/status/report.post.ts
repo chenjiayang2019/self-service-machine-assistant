@@ -10,6 +10,7 @@ export default defineEventHandler(async (event) => {
   recordStatusReport({
     protocolVersion: body.protocolVersion ?? '1.0',
     deviceId: String(body.deviceId),
+    deviceName: body.deviceName ? String(body.deviceName) : undefined,
     appVersion: body.appVersion,
     timestamp: body.timestamp ?? new Date().toISOString(),
     seq: Number(body.seq ?? 0),

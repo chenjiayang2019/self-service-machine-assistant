@@ -29,6 +29,8 @@ namespace ThisDLL.Core.Models
     {
         public string ProtocolVersion { get; set; } = "1.0";
         public string DeviceId { get; set; }
+        /// <summary>终端显示名称（终端侧「连接配置」可修改，管理端用于识别）</summary>
+        public string DeviceName { get; set; }
         public string AppVersion { get; set; }
         public DateTime Timestamp { get; set; }
         /// <summary>自增序号（持久化，用于丢失/乱序检测）</summary>

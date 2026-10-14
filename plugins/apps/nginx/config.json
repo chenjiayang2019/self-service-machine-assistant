@@ -1,0 +1,10 @@
+{
+  "enabled": false,
+  "port": 8082,
+  "rootDir": "wwwroot",
+  "executablePath": "",
+  "confPath": "",
+  "idleMinutes": 5,
+  "autoReloadPage": true,
+  "checkIntervalSec": 30
+}

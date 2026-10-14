@@ -1,0 +1,8 @@
+{
+  "enabled": false,
+  "idleMinutes": 5,
+  "checkIntervalSec": 30,
+  "rebootDelaySec": 15,
+  "shutdownDelaySec": 15,
+  "allowShutdown": true
+}
