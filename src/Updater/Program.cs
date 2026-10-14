@@ -155,10 +155,29 @@ internal static class Program
 
     private static readonly string[] ExcludedDirs = { "updates", "backups", "logs", "data" };
 
+    // Updater 自身文件：运行时不能被备份/替换/回滚触碰，否则覆盖正在运行的
+    // exe/DLL 触发文件锁导致未处理异常（Onova 的做法是把 updater 放到应用目录
+    // 之外的 %LocalAppData%；这里退一步——直接排除自身文件集，效果等价且无架构改动）
+    private static readonly string[] ExcludedFilePrefixes = ComputeSelfFilePrefixes();
+
+    private static string[] ComputeSelfFilePrefixes()
+    {
+        try
+        {
+            var selfExe = Process.GetCurrentProcess().MainModule?.FileName ?? "ThisDLL.Updater.exe";
+            var baseName = Path.GetFileNameWithoutExtension(selfExe); // 例如 "ThisDLL.Updater"
+            return new[] { baseName };
+        }
+        catch
+        {
+            return new[] { "ThisDLL.Updater" };
+        }
+    }
+
     private static void Backup(string appDir, string backupDir)
     {
         Directory.CreateDirectory(backupDir);
-        CopyDirectory(appDir, backupDir, excludedDirs: ExcludedDirs);
+        CopyDirectory(appDir, backupDir, excludedDirs: ExcludedDirs, excludedFilePrefixes: ExcludedFilePrefixes);
     }
 
     private static void ExtractAndReplace(string packagePath, string appDir)
@@ -191,8 +210,9 @@ internal static class Program
             }
         }
 
-        // 替换主程序目录（锁定文件重试 3 次）
-        CopyDirectory(extractDir, appDir, excludedDirs: null, overwrite: true, retryLocked: true);
+        // 替换主程序目录（锁定文件重试 3 次；排除 updater 自身文件，避免覆盖运行中的 exe）
+        CopyDirectory(extractDir, appDir, excludedDirs: null, overwrite: true,
+            retryLocked: true, excludedFilePrefixes: ExcludedFilePrefixes);
         Directory.Delete(extractDir, true);
     }
 
@@ -203,7 +223,8 @@ internal static class Program
             Console.Error.WriteLine("[Updater] 无可用备份，无法回滚");
             return;
         }
-        CopyDirectory(backupDir, appDir, excludedDirs: ExcludedDirs, overwrite: true, retryLocked: true);
+        CopyDirectory(backupDir, appDir, excludedDirs: ExcludedDirs, overwrite: true,
+            retryLocked: true, excludedFilePrefixes: ExcludedFilePrefixes);
         Console.WriteLine("[Updater] 已回滚至旧版本");
     }
 
@@ -240,7 +261,8 @@ internal static class Program
     }
 
     private static void CopyDirectory(string sourceDir, string targetDir,
-        string[] excludedDirs, bool overwrite = false, bool retryLocked = false)
+        string[] excludedDirs, bool overwrite = false, bool retryLocked = false,
+        string[] excludedFilePrefixes = null)
     {
         foreach (var dir in Directory.GetDirectories(sourceDir, "*", SearchOption.AllDirectories))
         {
@@ -261,6 +283,17 @@ internal static class Program
                     relative.StartsWith(d + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
+            }
+
+            // 排除 updater 自身文件（按文件名前缀匹配，覆盖 exe/dll/json/pdb 等）
+            if (excludedFilePrefixes != null)
+            {
+                var fileName = Path.GetFileName(file);
+                if (excludedFilePrefixes.Any(p =>
+                        fileName.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
             }
 
             var destFile = Path.Combine(targetDir, relative);
