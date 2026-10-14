@@ -3,6 +3,8 @@ useHead({ title: '升级管理 - 自助机后台管理系统' })
 
 const { $api } = useNuxtApp()
 const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/admin/upgrade/tasks', { default: () => null, $fetch: $api })
+const { data: groupsData } = await useFetch<any>('/api/admin/devices/groups', { default: () => null, $fetch: $api })
+const existingGroups = computed(() => groupsData.value?.data ?? [])
 
 const form = reactive({
   version: '',
@@ -130,11 +132,19 @@ const pkgName = (url?: string) => (url ? url.split('/').pop() : '-')
           <select v-model="form.scopeType">
             <option value="all">全部终端</option>
             <option value="deviceIds">指定终端</option>
+            <option value="groups">分组</option>
           </select>
         </div>
         <div v-if="form.scopeType === 'deviceIds'" class="form-item full">
           <label>设备 ID 列表（逗号或换行分隔）</label>
           <textarea v-model="form.deviceIds" placeholder="SM-0001, SM-0002" />
+        </div>
+        <div v-if="form.scopeType === 'groups'" class="form-item full">
+          <label>分组名（逗号或换行分隔；可输入已有分组或新建）</label>
+          <input v-model="form.groups" list="existing-groups" placeholder="华北区, A组" />
+          <datalist id="existing-groups">
+            <option v-for="g in existingGroups" :key="g" :value="g" />
+          </datalist>
         </div>
         <div class="form-item">
           <label>最低可升级版本（低于此版本的终端不下发，选填）</label>
@@ -184,7 +194,7 @@ const pkgName = (url?: string) => (url ? url.split('/').pop() : '-')
             </td>
             <td class="mono">v{{ t.version }}</td>
             <td class="muted">
-              {{ t.scope.type === 'all' ? '全部终端' : t.scope.type === 'deviceIds' ? `指定 ${t.scope.deviceIds?.length ?? 0} 台` : '分组' }}
+              {{ t.scope.type === 'all' ? '全部终端' : t.scope.type === 'deviceIds' ? `指定 ${t.scope.deviceIds?.length ?? 0} 台` : `分组(${t.scope.groups?.join('/') ?? ''})` }}
             </td>
             <td class="muted">{{ fmtTime(t.window?.start) }} ~ {{ fmtTime(t.window?.end) }}</td>
             <td><span v-if="t.forceUpgrade" class="badge err">强更</span><span v-else class="muted">-</span></td>

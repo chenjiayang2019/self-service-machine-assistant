@@ -216,6 +216,31 @@ export function getDeviceDetail(deviceId: string) {
   }
 }
 
+// 设置单台设备的分组（groups 升级范围的写入口）
+export function updateDeviceGroup(deviceId: string, group: string): boolean {
+  const res = db.prepare('UPDATE devices SET group_name = ? WHERE device_id = ?')
+    .run(group ?? '', deviceId)
+  return res.changes > 0
+}
+
+// 批量设置分组（按 deviceId 列表）
+export function bulkSetGroup(deviceIds: string[], group: string): number {
+  const stmt = db.prepare('UPDATE devices SET group_name = ? WHERE device_id = ?')
+  let n = 0
+  for (const id of deviceIds.filter(Boolean)) {
+    n += stmt.run(group ?? '', id).changes
+  }
+  return n
+}
+
+// 已存在的非空分组名（供发布升级时选择）
+export function listGroups(): string[] {
+  const rows = db.prepare(
+    "SELECT DISTINCT group_name FROM devices WHERE group_name != '' ORDER BY group_name"
+  ).all() as any[]
+  return rows.map(r => r.group_name)
+}
+
 // ---------- 升级任务 ----------
 
 function rowToTask(r: any): UpgradeTask {
