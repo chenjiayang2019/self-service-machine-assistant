@@ -28,6 +28,9 @@ admin/dist/
 # Terminal runtime logs (repo-root runs)
 logs/
 
+# build_run.bat 的发布产物目录（构建生成，不入库）
+publish/
+
 # Terminal runtime assets (上传的滤镜图片等，运行期生成，不入库)
 runtime/
 

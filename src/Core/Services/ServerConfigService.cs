@@ -47,7 +47,11 @@ namespace ThisDLL.Core.Services
         private const int VerifyTokenTtlMinutes = 5;
         private const string HealthPath = "/api/health";
 
-        private static readonly HttpClient HttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
+        // 直连控制中心，禁用系统代理（与 StatusReportService 同理：绝对 URI 形式会被部分服务端误判为页面路径）
+        private static readonly HttpClient HttpClient = new(new HttpClientHandler { UseProxy = false })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
 
         private readonly Settings _settings;
         private readonly Logger _logger;

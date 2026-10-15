@@ -15,7 +15,11 @@ namespace ThisDLL.Infrastructure.RemoteConfig
     {
         private const string ConfigPath = "/api/terminal/config";
 
-        private static readonly HttpClient HttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
+        // 直连控制中心，禁用系统代理（与 StatusReportService 同理：绝对 URI 形式会被部分服务端误判为页面路径）
+        private static readonly HttpClient HttpClient = new(new HttpClientHandler { UseProxy = false })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
 
         /// <summary>允许远程管控的主程序配置键（键名即与控制中心的唯一契约，需与管理端 configSchema 保持一致）</summary>
         private static readonly Dictionary<string, ConfigKeySpec> MainKeys = new(StringComparer.Ordinal)

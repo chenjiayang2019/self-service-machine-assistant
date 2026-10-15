@@ -18,7 +18,11 @@ namespace ThisDLL.Plugin.Nginx
         private const string NginxPackageDir = "nginx-packages";
         private const int DownloadMaxAttempts = 3;
 
-        private static readonly HttpClient HttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
+        // 直连控制中心，禁用系统代理（与 StatusReportService 同理：绝对 URI 形式会被部分服务端误判为页面路径）
+        private static readonly HttpClient HttpClient = new(new HttpClientHandler { UseProxy = false })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -36,6 +40,9 @@ namespace ThisDLL.Plugin.Nginx
         private readonly object _stateLock = new();
         // 执行失败的任务记录：避免因上报失败等导致同一任务被无限重试
         private readonly HashSet<string> _failedTasks = new();
+        // 执行成功的任务记录：去重不能只依赖「上报是否到达后台」——上报失败时后台仍会持续下发同一任务，
+        // 若本机不复核就会每个检测周期重复执行一次（restart/stop 属高危）。同一任务 id 只执行一次。
+        private readonly HashSet<string> _completedTasks = new();
         private string _phase = "idle";
         private string _message = "";
         private string _currentTaskId;
@@ -168,12 +175,19 @@ namespace ThisDLL.Plugin.Nginx
                 return;
             }
 
-            // 已执行失败的任务不再重试（等待后台取消或重新发布新任务）
+            // 已处理过的任务不再重复执行：失败任务等待后台取消或重新发布；
+            // 成功任务若因上报未到达而被后台重复下发，本机直接跳过（否则每个检测周期都会重跑一次）
             lock (_stateLock)
             {
                 if (_failedTasks.Contains(task.Id))
                 {
                     SetState("failed", $"任务 {task.Id} 已失败，等待后台处理", task.Id);
+                    return;
+                }
+                if (_completedTasks.Contains(task.Id))
+                {
+                    SetState("idle", $"任务 {task.Id} 已执行完成，跳过重复下发", task.Id);
+                    _logger.Info($"[NginxTaskService] 任务 {task.Id} 已在本进程执行完成，跳过后台的重复下发（上报未到达时属预期）");
                     return;
                 }
             }
@@ -212,6 +226,16 @@ namespace ThisDLL.Plugin.Nginx
             lock (_stateLock)
             {
                 _failedTasks.Add(taskId);
+            }
+        }
+
+        /// <summary>记录任务已成功执行：后台未去重（上报未到达）时本机自行拦截，避免重复执行</summary>
+        private void MarkCompleted(string taskId)
+        {
+            if (string.IsNullOrEmpty(taskId)) return;
+            lock (_stateLock)
+            {
+                _completedTasks.Add(taskId);
             }
         }
 
@@ -255,6 +279,7 @@ namespace ThisDLL.Plugin.Nginx
                 var summary = $"部署完成 +{diff.Added} ~{diff.Changed} -{diff.Removed}；{appliedMsg}";
                 if (applied)
                 {
+                    MarkCompleted(task.Id);
                     Report(baseUrl, deviceId, task, "install", "success", summary);
 
                     // 通知全屏页面刷新
@@ -299,8 +324,8 @@ namespace ThisDLL.Plugin.Nginx
                     return;
                 }
 
+                MarkCompleted(task.Id);
                 Report(_ctx.ServerBaseUrl, deviceId, task, "install", "success", "配置已应用");
-
                 if (_config.AutoReloadPage)
                 {
                     try { _ctx.ReloadKioskPage(); } catch (Exception ex) { _logger.Warning($"[NginxTaskService] 刷新页面失败：{ex.Message}"); }
@@ -361,6 +386,7 @@ namespace ThisDLL.Plugin.Nginx
                     return;
                 }
 
+                MarkCompleted(task.Id);
                 Report(baseUrl, deviceId, task, "command", "success", resultMessage);
 
                 if (_config.AutoReloadPage)

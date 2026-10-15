@@ -27,7 +27,12 @@ namespace ThisDLL.Infrastructure.Reporting
         /// <summary>重试间隔（毫秒），须能容纳在 1 分钟上报周期内</summary>
         private const int RetryDelayMs = 3000;
 
-        private static readonly HttpClient HttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
+        // 直连控制中心，禁用系统代理：经代理发出的请求是「绝对 URI」形式，部分服务端会按页面路径处理并 302，
+        // 导致上报静默失败（管理端永远收不到执行结果，任务会被反复下发）。控制面流量也不应经过终端上的代理软件。
+        private static readonly HttpClient HttpClient = new(new HttpClientHandler { UseProxy = false })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,

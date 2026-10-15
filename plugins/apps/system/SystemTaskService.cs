@@ -24,7 +24,11 @@ namespace ThisDLL.Plugin.SysMgr
         private const string ActionReboot = "reboot";
         private const string ActionShutdown = "shutdown";
 
-        private static readonly HttpClient HttpClient = new() { Timeout = Timeout.InfiniteTimeSpan };
+        // 直连控制中心，禁用系统代理（与 StatusReportService 同理：绝对 URI 形式会被部分服务端误判为页面路径）
+        private static readonly HttpClient HttpClient = new(new HttpClientHandler { UseProxy = false })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
