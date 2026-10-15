@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Concurrent;
+using System.IO;
+using System.Linq;
 using System.Threading;
 using ThisDLL.Camera.Abstractions;
 using ThisDLL.Core.Services;
@@ -92,6 +95,11 @@ namespace ThisDLL.Infrastructure.Camera.Engine
                 if (!provider.Open(physicalId, new CameraOpenOptions()))
                 {
                     LogError($"Failed to open camera via provider {providerId} (physicalId={physicalId})");
+                    // 把插件自诊断尾部并入主日志，便于直接看到真实原因（索引错位/后端不可用/IR 被锁等）
+                    foreach (var line in ReadDiagTail(DiagFileNameFor(providerId)))
+                    {
+                        LogError($"[{providerId} 诊断] {line}");
+                    }
                     provider.Dispose();
                     return (false, "Failed to open camera", null);
                 }
@@ -309,6 +317,44 @@ namespace ThisDLL.Infrastructure.Camera.Engine
         {
             var base64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(deviceId));
             return $"http://localhost:{_httpPort}/stream/{base64}";
+        }
+
+        /// <summary>
+        /// 插件自诊断日志文件名：uvc.winrt 写 uvc_winrt_diag.log，其余（uvc.dshow 等）写 uvc_dshow_diag.log。
+        /// </summary>
+        private static string DiagFileNameFor(string providerId)
+        {
+            if (!string.IsNullOrEmpty(providerId) &&
+                providerId.IndexOf("winrt", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return "uvc_winrt_diag.log";
+            }
+            return "uvc_dshow_diag.log";
+        }
+
+        /// <summary>
+        /// 读取插件自诊断日志尾部（位于临时目录），
+        /// 用于在主机主日志中直接呈现“Failed to open camera”的真实原因。
+        /// </summary>
+        private static System.Collections.Generic.IEnumerable<string> ReadDiagTail(string diagFileName)
+        {
+            // 注意：迭代器方法不能在含 catch 的 try 块体内 yield，故文件读取与 yield 分离
+            string[] lines;
+            try
+            {
+                var path = Path.Combine(Path.GetTempPath(), diagFileName);
+                lines = File.Exists(path) ? File.ReadAllLines(path) : Array.Empty<string>();
+            }
+            catch
+            {
+                lines = Array.Empty<string>();
+            }
+
+            // 仅取与最近一次启动相关的尾部 40 行，避免历史噪音
+            foreach (var l in lines.Reverse().Take(40).Reverse())
+            {
+                if (!string.IsNullOrWhiteSpace(l)) yield return l;
+            }
         }
 
         private void CleanupDeviceResources(string deviceId)

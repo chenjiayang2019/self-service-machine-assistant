@@ -224,12 +224,17 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
 
         /// <summary>
         /// 按插件枚举全部物理设备（优先级序）。设备 ID 由主机拼为 "providerId::physicalId"，所见即可开。
+        /// 跨插件按归一化 PnP 实例路径去重：同一颗物理红外头可能被 dshow(WMI) 与 winrt(SENSOR_CAMERA)
+        /// 各报一次，保留优先级更高的 provider（uvc.winrt 高于 uvc.dshow），丢弃永远打不开的 dshow IR 记录。
         /// </summary>
         public IReadOnlyList<CameraDeviceDescriptor> EnumerateDevices()
         {
-            var list = new List<CameraDeviceDescriptor>();
+            var raw = new List<CameraDeviceDescriptor>();
+            Dictionary<string, int> prioById;
             lock (_sync)
             {
+                prioById = _plugins.ToDictionary(p => p.Manifest.Id, p => p.Manifest.Priority,
+                    StringComparer.OrdinalIgnoreCase);
                 foreach (var plugin in _plugins)
                 {
                     var probe = AcquireProbe(plugin.Manifest.Id);
@@ -239,7 +244,7 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
                     {
                         foreach (var d in probe.Enumerate())
                         {
-                            list.Add(new CameraDeviceDescriptor
+                            raw.Add(new CameraDeviceDescriptor
                             {
                                 PhysicalId = d.PhysicalId,
                                 Name = d.Name,
@@ -254,7 +259,67 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
                     }
                 }
             }
-            return list;
+
+            // 跨插件按归一化 PnP 实例去重：同一物理设备只保留优先级更高的 provider 的那条记录。
+            var deduped = new List<CameraDeviceDescriptor>();
+            var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var d in raw)
+            {
+                var key = NormalizePnpInstance(d.HardwareId ?? d.PhysicalId ?? "");
+                if (!string.IsNullOrEmpty(key))
+                {
+                    if (seen.TryGetValue(key, out var idx))
+                    {
+                        var existing = deduped[idx];
+                        var curPrio = prioById.TryGetValue(d.ProviderId, out var cp) ? cp : 0;
+                        var exPrio = prioById.TryGetValue(existing.ProviderId, out var ep) ? ep : 0;
+                        if (curPrio > exPrio)
+                        {
+                            _logger.Info($"[PluginHost] 设备去重（PnP {key}）：改用高优先级插件 {d.ProviderId} 提供（原 {existing.ProviderId}）。");
+                            deduped[idx] = d;
+                        }
+                        else
+                        {
+                            _logger.Info($"[PluginHost] 设备去重（PnP {key}）：保留 {existing.ProviderId}，丢弃重复记录 {d.ProviderId}。");
+                        }
+                        continue;
+                    }
+
+                    seen[key] = deduped.Count;
+                    deduped.Add(d);
+                }
+                else
+                {
+                    // 无法归一化的（虚拟/合成设备，如 demo.sim）原样保留
+                    deduped.Add(d);
+                }
+            }
+
+            return deduped;
+        }
+
+        /// <summary>
+        /// 将各后端给出的设备硬件 ID 归一化为可比较的 PnP 实例键：
+        /// dshow/WMI 给的是 "USB\VID_xxxx&PID_xxxx&MI_xx\实例"（反斜杠、无 GUID），
+        /// winrt 给的是 "\\?\USB#VID_xxxx&PID_xxxx#MI_xx#实例#{类别GUID}\GLOBAL"（# 分隔、带类别 GUID 与 GLOBAL 后缀）。
+        /// 二者归一化后指向同一颗物理设备，从而能跨插件去重。无法识别的返回空串（交由调用方原样保留）。
+        /// </summary>
+        private static string NormalizePnpInstance(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            var s = raw.Trim().ToUpperInvariant();
+            // 去掉类别 GUID 段（形如 {24E552D7-...}）
+            s = Regex.Replace(s, @"\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}", "");
+            // # 与 \ 统一为 \
+            s = s.Replace('#', '\\');
+            // 去掉 \\?\ 前缀
+            if (s.StartsWith("\\\\?\\", StringComparison.Ordinal)) s = s.Substring(4);
+            // 去掉 \GLOBAL 后缀
+            if (s.EndsWith("\\GLOBAL", StringComparison.Ordinal)) s = s.Substring(0, s.Length - 7);
+            // 压缩多余分隔符并去首尾 \
+            s = Regex.Replace(s, @"\\+", "\\").Trim('\\');
+            // 仅当含 USB 实例特征时视为可去重键，避免误并无关设备
+            return s.Contains("VID_") && s.Contains("PID_") ? s : string.Empty;
         }
 
         /// <summary>获取插件声明的设置页 URL（未声明返回 null）</summary>

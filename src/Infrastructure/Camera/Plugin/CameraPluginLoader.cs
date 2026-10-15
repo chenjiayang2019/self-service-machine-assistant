@@ -43,7 +43,12 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
         private static readonly HashSet<string> SharedAssemblies = new(StringComparer.OrdinalIgnoreCase)
         {
             "thisdll.camera.abstractions",
-            "opencvsharp"
+            "opencvsharp",
+            // WinRT 投影与运行时（uvc.winrt 插件依赖）：必须委托给默认上下文解析。
+            // 若被载入插件自身的可卸载 ALC，WinRT.Runtime 会重复注册 ComWrappers/类型投影，
+            // 造成进程级冲突（且与主程序持有的实例类型不一致）。这两个程序集始终随主程序输出。
+            "winrt.runtime",
+            "microsoft.windows.sdk.net"
         };
 
         private readonly string _pluginDir;

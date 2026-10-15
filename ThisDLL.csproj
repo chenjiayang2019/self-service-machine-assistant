@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net6.0-windows</TargetFramework>
+    <!-- 钉到与 WinRT 红外插件一致的 Windows SDK 包版本（10.0.26100.0），
+         保证插件 ALC 回退到主程序共享框架时，Microsoft.Windows.SDK.NET / WinRT.Runtime 投影版本一致。 -->
+    <TargetFramework>net6.0-windows10.0.26100.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <RootNamespace>ThisDLL</RootNamespace>
@@ -27,6 +29,10 @@
     <ProjectReference Include="src\PluginAbstractions\ThisDLL.Plugin.Abstractions.csproj" />
     <!-- 仅纳入插件 restore/构建链；运行时从 plugins/ 目录以 ALC 隔离加载，禁止复制到主输出根目录 -->
     <ProjectReference Include="plugins\cameras\uvc.dshow\UvcDshowProvider.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false" />
+    <!-- WinRT 红外相机插件：用 MediaCapture 取 IR/Depth 帧（DirectShow/MF 拿不到 IR 时启用） -->
+    <ProjectReference Include="plugins\cameras\uvc.winrt\WinRtIrProvider.csproj"
                       ReferenceOutputAssembly="false"
                       Private="false" />
     <ProjectReference Include="plugins\cameras\demo.sim\DemoSimProvider.csproj"
