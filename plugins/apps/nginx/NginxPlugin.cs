@@ -62,7 +62,7 @@ namespace ThisDLL.Plugin.Nginx
             var detail = new Dictionary<string, object>
             {
                 ["enabled"] = enabled,
-                ["port"] = _config.Port,
+                ["port"] = _manager?.BoundPort ?? _config.Port,
                 ["rootDir"] = rootDir
             };
 

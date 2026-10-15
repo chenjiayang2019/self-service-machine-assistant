@@ -409,6 +409,14 @@
             font-size: 11px;
         }
 
+        .method-delete {
+            padding: 2px 8px;
+            background: #dc3545;
+            color: white;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+
         .path {
             font-family: monospace;
             font-size: 13px;
@@ -931,15 +939,53 @@
                             class="path">/stream/options/{deviceIdBase64}</span></div>
                     <div class="api-desc">获取当前流的配置参数</div>
                     <div class="code-block" style="margin-top:8px;font-size:11px;">// 响应: { "status": "success", "data":
-                        { "grayscale": false, "blur": false, ... } }</div>
+                        { "resolution": "original", "faceDetection": false, ... } }</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span
+                            class="path">/stream/options/schema</span></div>
+                    <div class="api-desc">获取设置项 schema（分组/控件/取值范围）与检测器诊断信息；摄像头设置页据此渲染，参数契约以此为准</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// 响应: { "status": "success", "data": {
+                        // "version": 2,
+                        // "groups": [{ "id": "resolution", "label": "分辨率",
+                        // "controls": [{ "key": "resolution", "type": "select", "options": [...] }, ...] }],
+                        // "capabilities": { "currentEngine": "Plugin", "captureResolutions": [...] },
+                        // "diagnostics": { "faceCascadeLoaded": true, "eyeCascadeLoaded": true, "qrAvailable": true,
+                        // "overlayDir": "...\\runtime\\overlays" }
+                        // } }</div>
                 </div>
                 <div class="api-item">
                     <div class="api-header"><span class="method-post">POST</span><span
                             class="path">/stream/options/{deviceIdBase64}</span></div>
-                    <div class="api-desc">更新流配置参数 (实时生效，无需重启)</div>
-                    <div class="code-block" style="margin-top:8px;font-size:11px;">// Body: { "grayscale": true,
-                        "faceDetection": true }
-                        // 响应: { "status": "success", "message": "Stream options updated" }</div>
+                    <div class="api-desc">更新流配置参数 (实时生效，无需重启)。未知/已移除参数与越界取值会被拒绝</div>
+                    <div class="code-block" style="margin-top:8px;font-size:11px;">// Body: { "resolution": "640x480", "faceDetection": true }
+                        // 成功: { "status": "success", "message": "Stream options updated" }
+                        // 失败: HTTP 400 { "status": "error", "message": "包含已移除或未知参数",
+                        // "data": { "unknownKeys": ["edgeDetection"], "errors": [{ "key": "jpegQuality", "reason": "不得大于 100" }] } }</div>
+                </div>
+            </div>
+
+            <h3 class="section-title">滤镜图片库接口</h3>
+            <div class="api-list">
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span
+                            class="path">/overlay/images</span></div>
+                    <div class="api-desc">列出图片库中的叠加图片（运行时目录 runtime\overlays）</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-post">POST</span><span
+                            class="path">/overlay/images?name=logo.png</span></div>
+                    <div class="api-desc">上传叠加图片（请求体为图片原始字节，≤4MB，按文件内容判定类型；文件名仅允许字母数字与 . _ -）</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-get">GET</span><span
+                            class="path">/overlay/images/{id}</span></div>
+                    <div class="api-desc">回传图片原始字节（供设置页预览）</div>
+                </div>
+                <div class="api-item">
+                    <div class="api-header"><span class="method-delete">DELETE</span><span
+                            class="path">/overlay/images/{id}</span></div>
+                    <div class="api-desc">删除图片（被取流设备引用时返回 409）</div>
                 </div>
             </div>
 
@@ -958,7 +1004,9 @@
                         // "motionCount": 1,
                         // "motions": [{ "x": 200, "y": 300, "width": 150, "height": 200, "area": 15000 }],
                         // "qrCodeCount": 0,
-                        // "qrCodes": []
+                        // "qrCodes": [],
+                        // "detectors": { "faceCascadeLoaded": true, "eyeCascadeLoaded": true,
+                        //                "qrAvailable": true, "overlayImageLoaded": true }
                         // }
                         // }</div>
                 </div>
@@ -1064,66 +1112,28 @@
 
             <h3 class="section-title">流配置参数说明</h3>
             <div class="api-note" style="background:#e8f5e9; color:#2e7d32; margin-bottom:10px;">
-                <strong>所有参数均为可选，默认值为 false 或合理默认值</strong>
+                <strong>参数以 GET /stream/options/schema 为唯一契约（摄像头设置页按 schema 渲染）；提交未知或已移除参数会返回 400，避免「保存成功但其实没生效」</strong>
             </div>
             <div class="code-block">{
-                // ========== 基础效果 (默认: false) ==========
-                "grayscale": false, // 灰度模式
-                "invert": false, // 反色
-                "sepia": false, // 复古效果
-                "emboss": false, // 浮雕效果
-
-                // ========== 滤镜效果 (默认: false) ==========
-                "blur": false, // 高斯模糊
-                "blurKernelSize": 5, // 模糊核大小 (奇数, 默认: 5)
-                "medianBlur": false, // 中值滤波
-                "medianKernelSize": 5, // 中值滤波核大小 (默认: 5)
-                "bilateralFilter": false, // 双边滤波
-                "bilateralD": 9, // 双边滤波D参数 (默认: 9)
-                "bilateralSigmaColor": 75, // 双边滤波σColor (默认: 75)
-                "bilateralSigmaSpace": 75, // 双边滤波σSpace (默认: 75)
-                "sharpen": false, // 锐化
-                "contrastEnhance": false, // 对比度增强
-                "contrastAlpha": 1.5, // 对比度Alpha (默认: 1.5)
-                "contrastBeta": 0, // 对比度Beta (默认: 0)
-                "histogramEqualize": false, // 直方图均衡化
-
-                // ========== 特效滤镜 (默认: false) ==========
-                "cartoonEffect": false, // 卡通效果
-                "sketchEffect": false, // 素描效果
+                // ========== 分辨率（输出软缩放，默认不缩放） ==========
+                "resolution": "original", // original|320x240|640x480|800x600|1280x720|1920x1080|custom
+                "outputWidth": 640, // 自定义输出宽（仅 resolution=custom，64~4096，偶数化）
+                "outputHeight": 480, // 自定义输出高（仅 resolution=custom，64~4096，偶数化）
 
                 // ========== 几何变换 (默认: false) ==========
                 "flip": false, // 翻转
                 "flipCode": 1, // 翻转方向: 1水平, 0垂直, -1对角 (默认: 1)
                 "rotate": false, // 旋转
                 "rotateAngle": 90, // 旋转角度 (默认: 90)
-                "resize": false, // 缩放
-                "resizeWidth": 640, // 缩放宽度 (默认: 640)
-                "resizeHeight": 480, // 缩放高度 (默认: 480)
 
-                // ========== 边缘检测 (默认: false) ==========
-                "edgeDetection": false, // 边缘检测
-                "edgeMethod": "canny", // 边缘检测方法: canny, sobel, laplacian (默认: canny)
-                "cannyThreshold1": 50, // Canny阈值1 (默认: 50)
-                "cannyThreshold2": 150, // Canny阈值2 (默认: 150)
-
-                // ========== 阈值处理 (默认: false) ==========
-                "threshold": false, // 阈值处理
-                "thresholdValue": 127, // 阈值 (默认: 127)
-                "thresholdType": "binary", // 阈值类型: binary, binary_inv, trunc, tozero, otsu (默认: binary)
-                "adaptiveThreshold": false, // 自适应阈值
-                "adaptiveBlockSize": 11, // 块大小 (默认: 11)
-                "adaptiveC": 2, // 常数C (默认: 2)
-
-                // ========== 形态学操作 (默认: false) ==========
-                "erode": false, // 腐蚀
-                "dilate": false, // 膨胀
-                "morphKernelSize": 3, // 形态学核大小 (默认: 3)
-
-                // ========== 特征检测 (默认: false) ==========
-                "contours": false, // 轮廓检测
-                "houghLines": false, // 霍夫直线检测
-                "cornerDetection": false, // 角点检测
+                // ========== 图像增强 (默认: false) ==========
+                "histogramEqualize": false, // 直方图均衡化
+                "medianBlur": false, // 中值滤波
+                "medianKernelSize": 5, // 中值滤波核大小 (默认: 5)
+                "bilateralFilter": false, // 双边滤波
+                "bilateralD": 9, // 双边滤波D参数 (默认: 9)
+                "bilateralSigmaColor": 75, // 双边滤波σColor (默认: 75)
+                "bilateralSigmaSpace": 75, // 双边滤波σSpace (默认: 75)
 
                 // ========== 颜色过滤 (默认: false) ==========
                 "colorFilter": false, // HSV颜色过滤
@@ -1135,15 +1145,25 @@
                 "colorMaxV": 255, // 最大V值 (默认: 255)
 
                 // ========== 智能检测 (默认: false) ==========
-                "faceDetection": false, // 人脸检测
+                "faceDetection": false, // 人脸检测（依赖 config/haarcascade_*.xml，缺失时该开关不生效）
                 "motionDetection": false, // 运动检测
                 "motionThreshold": 25, // 运动检测阈值 (默认: 25)
                 "qrCodeDetection": false, // 二维码检测
 
+                // ========== 滤镜图片叠加 (默认: false) ==========
+                "overlayImageEnabled": false, // 启用图片叠加（图片需先上传到图片库）
+                "overlayImageName": "", // 图片文件名（runtime\overlays 目录内）
+                "overlayPosition": "bottom-right", // 九宫格(top/middle/bottom × left/center/right)或 custom
+                "overlayX": 0, // 自定义X像素（仅 overlayPosition=custom）
+                "overlayY": 0, // 自定义Y像素（仅 overlayPosition=custom）
+                "overlayScale": 0.2, // 叠加宽度占帧宽比例 0.05~1
+                "overlayOpacity": 1.0, // 透明度 0.1~1
+                "overlayKeepAspect": true, // 是否保持图片宽高比
+
                 // ========== 叠加信息 (默认: false) ==========
                 "drawTimestamp": false, // 显示时间戳
                 "drawFps": false, // 显示FPS
-                "watermark": false, // 水印
+                "watermark": false, // 文字水印
                 "watermarkText": "OpenCV", // 水印文字 (默认: OpenCV)
 
                 // ========== 编码设置 ==========

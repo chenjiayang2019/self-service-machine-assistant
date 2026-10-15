@@ -290,6 +290,17 @@ namespace ThisDLL.Infrastructure.Camera.Engine
                 : -1;
         }
 
+        /// <summary>检测器就绪状态：人脸/眼睛级联缺失时接口与设置页可直接看到</summary>
+        public DetectorStatus GetDetectorStatus()
+        {
+            return new DetectorStatus
+            {
+                FaceCascadeLoaded = _detectionEngine?.FaceCascadeLoaded ?? false,
+                EyeCascadeLoaded = _detectionEngine?.EyeCascadeLoaded ?? false,
+                QrAvailable = _detectionEngine?.QrAvailable ?? false
+            };
+        }
+
         #endregion
 
         #region Helpers

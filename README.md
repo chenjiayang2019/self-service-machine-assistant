@@ -408,49 +408,49 @@ Content-Type: application/json
 }
 ```
 
-**配置参数说明**:
+**配置参数说明**（完整契约以 `GET /stream/options/schema` 为准，摄像头设置页按 schema 渲染；提交未知/已移除参数会返回 400）：
 
 | 参数 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| grayscale | boolean | false | 灰度模式 |
-| blur | boolean | false | 高斯模糊 |
-| blurKernelSize | int | 5 | 模糊核大小 |
-| edgeDetection | boolean | false | 边缘检测 |
-| edgeMethod | string | "canny" | 边缘检测方法 (canny/sobel/laplacian) |
-| faceDetection | boolean | false | 人脸检测 |
-| motionDetection | boolean | false | 运动检测 |
-| motionThreshold | double | 25 | 运动检测阈值 |
-| qrCodeDetection | boolean | false | 二维码检测 |
-| sharpen | boolean | false | 锐化 |
-| contrastEnhance | boolean | false | 对比度增强 |
+| resolution | string | "original" | 输出分辨率（original/320x240/640x480/800x600/1280x720/1920x1080/custom）；软缩放，不改变采集侧 |
+| outputWidth | int | 640 | 自定义输出宽（仅 resolution=custom，64~4096） |
+| outputHeight | int | 480 | 自定义输出高（仅 resolution=custom，64~4096） |
 | flip | boolean | false | 翻转 |
 | flipCode | int | 1 | 翻转方向 (1水平/0垂直/-1对角) |
 | rotate | boolean | false | 旋转 |
 | rotateAngle | double | 90 | 旋转角度 |
-| resize | boolean | false | 缩放 |
-| resizeWidth | int | 640 | 缩放宽度 |
-| resizeHeight | int | 480 | 缩放高度 |
+| histogramEqualize | boolean | false | 直方图均衡化 |
+| medianBlur | boolean | false | 中值滤波 |
+| medianKernelSize | int | 5 | 中值滤波核大小 |
+| bilateralFilter | boolean | false | 双边滤波 |
+| bilateralD | int | 9 | 双边滤波 D |
+| bilateralSigmaColor | int | 75 | 双边滤波 σColor |
+| bilateralSigmaSpace | int | 75 | 双边滤波 σSpace |
+| colorFilter | boolean | false | HSV 颜色过滤 |
+| colorMinH/colorMaxH | int | 0/180 | H 范围 |
+| colorMinS/colorMaxS | int | 50/255 | S 范围 |
+| colorMinV/colorMaxV | int | 50/255 | V 范围 |
+| faceDetection | boolean | false | 人脸检测（依赖 `config/haarcascade_frontalface_default.xml`，缺失时开关不生效） |
+| motionDetection | boolean | false | 运动检测 |
+| motionThreshold | double | 25 | 运动检测阈值 |
+| qrCodeDetection | boolean | false | 二维码检测 |
+| overlayImageEnabled | boolean | false | 启用滤镜图片叠加（图片需先上传到图片库） |
+| overlayImageName | string | "" | 图片文件名（`runtime\overlays` 内，经 `/overlay/images` 管理） |
+| overlayPosition | string | "bottom-right" | 位置：九宫格（top/middle/bottom × left/center/right）或 custom |
+| overlayX / overlayY | int | 0 | 自定义位置（仅 overlayPosition=custom） |
+| overlayScale | double | 0.2 | 叠加宽度占帧宽比例（0.05~1） |
+| overlayOpacity | double | 1.0 | 透明度（0.1~1） |
+| overlayKeepAspect | boolean | true | 是否保持图片宽高比 |
 | drawTimestamp | boolean | false | 显示时间戳 |
 | drawFps | boolean | false | 显示FPS |
-| jpegQuality | int | 75 | JPEG质量 (10-100) |
-| histogramEqualize | boolean | false | 直方图均衡化 |
-| sepia | boolean | false | 复古效果 |
-| invert | boolean | false | 反色 |
-| emboss | boolean | false | 浮雕效果 |
-| dilate | boolean | false | 膨胀 |
-| erode | boolean | false | 腐蚀 |
-| threshold | boolean | false | 阈值处理 |
-| contours | boolean | false | 轮廓检测 |
-| houghLines | boolean | false | 霍夫直线检测 |
-| cornerDetection | boolean | false | 角点检测 |
-| medianBlur | boolean | false | 中值滤波 |
-| bilateralFilter | boolean | false | 双边滤波 |
-| adaptiveThreshold | boolean | false | 自适应阈值 |
-| colorFilter | boolean | false | HSV颜色过滤 |
-| cartoonEffect | boolean | false | 卡通效果 |
-| sketchEffect | boolean | false | 素描效果 |
-| watermark | boolean | false | 水印 |
+| watermark | boolean | false | 文字水印 |
 | watermarkText | string | "OpenCV" | 水印文字 |
+| jpegQuality | int | 75 | JPEG质量 (10-100) |
+
+> **已移除的参数**（边缘检测/形态学/阈值/自适应阈值/滤镜效果/基础效果/特征检测/特效滤镜 等 30 个字段）提交时会返回 400 并列出 `unknownKeys`，不再静默忽略。
+> **已知限制**：摄像头设置当前仅保存在内存中，终端重启或停止设备会回落默认值（需重新加载并保存配置）。
+> **图片库**：`/overlay/images` 提供上传（原始字节，≤4MB，PNG/JPEG/GIF/WebP/BMP）、列表、预览与删除；文件存放于终端运行时目录 `runtime\overlays`（不入库）。
+> **人脸/眼睛级联**：`config/haarcascade_frontalface_default.xml`、`config/haarcascade_eye.xml` 随仓库提供（来源 OpenCV `data/haarcascades`，Apache-2.0），构建时自动复制到输出目录。
 
 ### 检测结果接口
 

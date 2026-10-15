@@ -1,25 +1,27 @@
-using System.Diagnostics;
-using System.Net.Sockets;
 using System.Text;
 using ThisDLL.Plugin.Abstractions;
 
 namespace ThisDLL.Plugin.Nginx
 {
     /// <summary>
-    /// nginx 进程管理：定位二进制（主程序目录 nginx\ 优先，否则 PATH）、生成/校验/热加载配置、启动/停止/重载。
-    /// 默认配置把 WebContentDeployer 部署的前端静态目录托管在指定端口，供自助机全屏页面与外接访问。
+    /// 前端服务门面（对外公开面保持不变，内部由进程内 HttpFrontendServer 承担）：
+    /// 生成/校验/热加载 nginx 风格配置，托管 WebContentDeployer 部署的静态目录，并按配置转发接口。
+    /// 不再依赖任何外部二进制进程，配置校验由内置解析器取代 nginx -t。
     /// </summary>
     public sealed class NginxManager
     {
         private readonly NginxConfig _config;
         private readonly IPluginLogger _logger;
         private readonly string _baseDir;
+        private readonly HttpFrontendServer _server;
+        private readonly object _sync = new();
 
         public NginxManager(NginxConfig config, IPluginLogger logger, string appBaseDirectory)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _baseDir = string.IsNullOrWhiteSpace(appBaseDirectory) ? AppContext.BaseDirectory : appBaseDirectory;
+            _server = new HttpFrontendServer(_logger);
         }
 
         public string RuntimeDir => Path.Combine(_baseDir, "nginx-runtime");
@@ -31,46 +33,38 @@ namespace ThisDLL.Plugin.Nginx
             ? _config.RootDir
             : Path.Combine(_baseDir, _config.RootDir);
         public string LogsDir => Path.Combine(RuntimeDir, "logs");
-        public string PidPath => Path.Combine(LogsDir, "nginx.pid");
 
-        /// <summary>本地是否已具备可用的 nginx 二进制（显式配置 > 主程序目录 nginx\ > PATH）</summary>
-        public bool HasBinary => ResolveBinaryOrNull() != null;
-
-        /// <summary>缺少 nginx 二进制时的可操作提示（日志与后台上报共用同一文案）</summary>
-        public string MissingBinaryHint =>
-            "未找到 nginx 可执行文件（已检查：插件配置 executablePath、"
-            + Path.Combine(_baseDir, "nginx", "nginx.exe")
-            + "、系统 PATH）。请放入 nginx.exe，或在插件配置中指定 executablePath。";
-
-        /// <summary>解析 nginx 二进制绝对路径：显式配置 > 主程序目录 nginx\nginx.exe > PATH；均不存在时返回 null</summary>
-        private string ResolveBinaryOrNull()
+        /// <summary>实际监听的端口（以配置文件 listen 为准；未运行时回落插件配置的 port）</summary>
+        public int BoundPort
         {
-            if (!string.IsNullOrWhiteSpace(_config.ExecutablePath) && File.Exists(_config.ExecutablePath))
-                return _config.ExecutablePath;
-
-            var bundled = Path.Combine(_baseDir, "nginx", "nginx.exe");
-            if (File.Exists(bundled)) return bundled;
-
-            return FindInPath("nginx.exe");
+            get
+            {
+                var bound = _server.BoundPort;
+                return bound > 0 ? bound : _config.Port;
+            }
         }
 
-        /// <summary>生成默认配置（若未指定外部 conf）：托管 RootDir，监听 Port，内嵌常用 MIME 映射</summary>
+        /// <summary>
+        /// 兼容位：内置服务无需外部二进制，恒为 true（供 NginxTaskService 的失败文案统一取值）。
+        /// </summary>
+        public bool HasBinary => true;
+
+        /// <summary>兼容位：内置服务不可用时的兜底文案（正常不会出现）</summary>
+        public string MissingBinaryHint => "内置前端服务不可用（详见日志）";
+
+        /// <summary>生成默认配置：托管 RootDir、监听 Port，含 SPA 兜底、静态缓存与转发示例</summary>
         public string GenerateDefaultConfig()
         {
-            var mimeTypes = ResolveMimeTypesInclude();
             var sb = new StringBuilder();
+            sb.AppendLine("# 由内置前端服务托管（无需 nginx 二进制，语法与 nginx 保持兼容）");
             sb.AppendLine("worker_processes  1;");
-            sb.AppendLine("error_log  logs/error.log;");
-            sb.AppendLine("pid        logs/nginx.pid;");
             sb.AppendLine();
             sb.AppendLine("events {");
             sb.AppendLine("    worker_connections  1024;");
             sb.AppendLine("}");
             sb.AppendLine();
             sb.AppendLine("http {");
-            sb.AppendLine("    include       " + mimeTypes + ";");
             sb.AppendLine("    default_type  application/octet-stream;");
-            sb.AppendLine("    sendfile      on;");
             sb.AppendLine("    keepalive_timeout  65;");
             sb.AppendLine("    client_max_body_size 200m;");
             sb.AppendLine();
@@ -85,10 +79,16 @@ namespace ThisDLL.Plugin.Nginx
             sb.AppendLine("            try_files $uri $uri/ /index.html;");
             sb.AppendLine("        }");
             sb.AppendLine();
+            sb.AppendLine("        # 静态资源缓存（按需调整扩展名与过期时间）");
             sb.AppendLine("        location ~* \\.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot|map)$ {");
             sb.AppendLine("            expires 7d;");
             sb.AppendLine("            add_header Cache-Control \"public, immutable\";");
             sb.AppendLine("        }");
+            sb.AppendLine();
+            sb.AppendLine("        # 接口转发示例：去注释即可启用；proxy_pass 带路径会替换命中的前缀，不带路径则原样转发");
+            sb.AppendLine("        # location /api/ {");
+            sb.AppendLine("        #     proxy_pass http://127.0.0.1:9000/;");
+            sb.AppendLine("        # }");
             sb.AppendLine("    }");
             sb.AppendLine("}");
             return sb.ToString();
@@ -103,302 +103,236 @@ namespace ThisDLL.Plugin.Nginx
 
             if (string.IsNullOrWhiteSpace(_config.ConfPath) && !File.Exists(ConfPath))
             {
-                var conf = GenerateDefaultConfig();
-                File.WriteAllText(ConfPath, conf, new UTF8Encoding(false));
-                _logger.Info($"[Nginx] 已生成默认配置：{ConfPath}");
+                File.WriteAllText(ConfPath, GenerateDefaultConfig(), new UTF8Encoding(false));
+                _logger.Info($"[WebServer] 已生成默认配置：{ConfPath}");
             }
         }
 
-        /// <summary>启动 nginx（若已在运行则跳过）。返回是否成功。</summary>
+        /// <summary>启动内置服务（已在运行则跳过）。返回是否成功。</summary>
         public bool Start()
         {
-            try
+            lock (_sync)
             {
-                EnsureRuntime();
-
-                if (IsRunning())
+                try
                 {
-                    _logger.Info("[Nginx] 已在运行，跳过启动");
+                    EnsureRuntime();
+
+                    if (_server.IsRunning)
+                    {
+                        _logger.Info("[WebServer] 已在运行，跳过启动");
+                        return true;
+                    }
+
+                    if (!TryLoadModel(out var model, out var error))
+                    {
+                        _logger.Error($"[WebServer] 启动失败：{error}");
+                        return false;
+                    }
+
+                    if (!_server.Start(model.PrimaryServer.Listen, model, out var startError))
+                    {
+                        _logger.Error($"[WebServer] 启动失败：{startError}");
+                        return false;
+                    }
+
+                    LogWarnings(model, "启动");
+                    _logger.Info($"[WebServer] 已启动，监听 {model.PrimaryServer.Listen}，静态根目录 {PrimaryRoot(model)}");
                     return true;
                 }
-
-                var bin = ResolveBinaryOrNull();
-                if (bin == null)
+                catch (Exception ex)
                 {
-                    // 无二进制时不再尝试启动，直接给出可操作提示（避免 Process.Start 抛出原始异常）
-                    _logger.Error($"[Nginx] 启动失败：{MissingBinaryHint}");
+                    _logger.Error("[WebServer] 启动异常", ex);
                     return false;
                 }
-                _logger.Info($"[Nginx] 启动：{bin} -p {RuntimeDir} -c {ConfPath}");
-
-                var (exit, output) = RunNginx($"-p \"{RuntimeDir}\" -c \"{ConfPath}\"");
-                if (exit != 0)
-                {
-                    _logger.Error($"[Nginx] 启动失败（exit={exit}）：{output}");
-                    return false;
-                }
-
-                // nginx 默认 daemon 化，启动进程会退出；以 pid 文件 + 端口探测确认存活
-                var ok = WaitForRunning(TimeSpan.FromSeconds(5));
-                if (!ok)
-                {
-                    _logger.Error($"[Nginx] 启动后未检测到存活（pid/端口）；输出：{output}");
-                    return false;
-                }
-
-                _logger.Info($"[Nginx] 已启动，监听端口 {_config.Port}");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                _logger.Error("[Nginx] 启动异常", ex);
-                return false;
             }
         }
 
         public void Stop()
         {
-            try
-            {
-                if (!HasBinary)
-                {
-                    // 无二进制时跳过优雅停止，否则只会得到一条无意义的失败日志；仍按 pid 清理残留
-                    _logger.Warning($"[Nginx] 跳过优雅停止：{MissingBinaryHint}");
-                }
-                else
-                {
-                    var (exit, output) = RunNginx($"-p \"{RuntimeDir}\" -c \"{ConfPath}\" -s stop");
-                    if (exit != 0)
-                    {
-                        _logger.Warning($"[Nginx] 优雅停止返回非零（exit={exit}）：{output}，尝试按 pid 强杀");
-                    }
-                }
-
-                // 兜底：按 pid 文件结束残留进程
-                var pid = ReadPid();
-                if (pid.HasValue)
-                {
-                    try
-                    {
-                        var proc = Process.GetProcessById(pid.Value);
-                        proc.Kill();
-                        proc.WaitForExit(3000);
-                    }
-                    catch (ArgumentException)
-                    {
-                        // 进程已不存在
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.Warning($"[Nginx] 强杀残留进程失败：{ex.Message}");
-                    }
-                }
-
-                _logger.Info("[Nginx] 已停止");
-            }
-            catch (Exception ex)
-            {
-                _logger.Error("[Nginx] 停止异常", ex);
-            }
-        }
-
-        /// <summary>重启：停止后重新启动（用于无法热加载的场景）。</summary>
-        public bool Restart()
-        {
-            _logger.Info("[Nginx] 重启中");
-            Stop();
-            Thread.Sleep(500);
-            return Start();
-        }
-
-        /// <summary>热加载配置（不中断连接）。配置非法时返回错误且不改动运行中的配置。</summary>
-        public (bool Success, string Error) Reload()
-        {
-            try
-            {
-                if (!IsRunning())
-                {
-                    if (!HasBinary) return (false, MissingBinaryHint);
-                    // 未运行则直接启动（将使用最新 conf）
-                    return (Start(), "");
-                }
-
-                var (exit, output) = RunNginx($"-p \"{RuntimeDir}\" -c \"{ConfPath}\" -s reload");
-                if (exit != 0)
-                {
-                    return (false, output);
-                }
-                _logger.Info("[Nginx] 配置已热加载");
-                return (true, "");
-            }
-            catch (Exception ex)
-            {
-                return (false, ex.Message);
-            }
-        }
-
-        /// <summary>写入并校验新配置；通过 nginx -t 后再热加载。失败时保留旧配置并返回错误。</summary>
-        public (bool Success, string Error) ApplyConfig(string configText)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(configText))
-                {
-                    return (false, "配置内容为空");
-                }
-
-                Directory.CreateDirectory(ConfDir);
-                File.WriteAllText(ConfPath, configText, new UTF8Encoding(false));
-
-                var (exit, output) = RunNginx($"-p \"{RuntimeDir}\" -c \"{ConfPath}\" -t");
-                if (exit != 0)
-                {
-                    _logger.Error($"[Nginx] 配置校验失败：{output}");
-                    return (false, "nginx -t 校验未通过：" + output);
-                }
-
-                _logger.Info("[Nginx] 配置校验通过");
-                if (IsRunning())
-                {
-                    return Reload();
-                }
-                return (true, "");
-            }
-            catch (Exception ex)
-            {
-                return (false, ex.Message);
-            }
-        }
-
-        public bool IsRunning()
-        {
-            var pid = ReadPid();
-            if (pid.HasValue)
+            lock (_sync)
             {
                 try
                 {
-                    var proc = Process.GetProcessById(pid.Value);
-                    return !proc.HasExited;
+                    if (!_server.IsRunning)
+                    {
+                        _logger.Info("[WebServer] 未在运行，无需停止");
+                        return;
+                    }
+
+                    _server.Stop(TimeSpan.FromSeconds(3));
                 }
-                catch (ArgumentException)
+                catch (Exception ex)
                 {
-                    return false;
+                    _logger.Error("[WebServer] 停止异常", ex);
                 }
             }
-
-            // 无 pid 文件时退化为端口探测；但若本地根本没有 nginx 二进制，占用该端口只可能来自其它进程
-            // （例如主程序 WebSocket），此时不可误判为 nginx 在运行，否则会跳过启动、上报错误的 running=true。
-            return HasBinary && IsPortListening();
         }
 
-        public string GetVersion()
+        /// <summary>重启：停止后重新绑定监听（用于端口/地址变更等无法热切换的场景）。</summary>
+        public bool Restart()
         {
-            if (!HasBinary) return "";
-            try
+            _logger.Info("[WebServer] 重启中");
+            Stop();
+            Thread.Sleep(300);
+            return Start();
+        }
+
+        /// <summary>热加载配置：解析失败时完全不触碰运行中的服务；监听地址未变时热替换路由表（不断连接）。</summary>
+        public (bool Success, string Error) Reload()
+        {
+            lock (_sync)
             {
-                var (_, output) = RunNginx("-v");
-                return output.Trim();
-            }
-            catch
-            {
-                return "";
+                try
+                {
+                    if (!TryLoadModel(out var model, out var error))
+                    {
+                        return (false, error);
+                    }
+
+                    if (!_server.IsRunning)
+                    {
+                        return _server.Start(model.PrimaryServer.Listen, model, out var startError)
+                            ? (true, "")
+                            : (false, startError);
+                    }
+
+                    var current = _server.CurrentBinding;
+                    var desired = model.PrimaryServer.Listen;
+
+                    if (current == null || !current.SameAs(desired))
+                    {
+                        // 先绑定新监听、成功后才切换；绑定失败则保留旧配置继续服务（对齐 nginx 的校验失败不下线）
+                        _logger.Info($"[WebServer] 监听地址变更（{current} → {desired}），尝试切换监听");
+                        if (!_server.TryRebind(desired, model, out var rebindError))
+                        {
+                            _logger.Error($"[WebServer] 监听切换失败，保留原配置继续服务：{rebindError}");
+                            return (false, rebindError);
+                        }
+
+                        LogWarnings(model, "切换");
+                        _logger.Info($"[WebServer] 已切换监听至 {desired}");
+                        return (true, "");
+                    }
+
+                    _server.SwapConfig(model);
+                    LogWarnings(model, "热加载");
+                    _logger.Info("[WebServer] 配置已热加载（连接未中断）");
+                    return (true, "");
+                }
+                catch (Exception ex)
+                {
+                    return (false, ex.Message);
+                }
             }
         }
+
+        /// <summary>
+        /// 写入并应用新配置：先校验后落盘，校验失败时磁盘仍是上一份可用配置（避免非法内容污染后台回显）。
+        /// </summary>
+        public (bool Success, string Error) ApplyConfig(string configText)
+        {
+            lock (_sync)
+            {
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(configText))
+                    {
+                        return (false, "配置内容为空");
+                    }
+
+                    if (!NginxConfParser.Validate(configText, out _, out var error))
+                    {
+                        _logger.Error($"[WebServer] 配置校验失败：{error}");
+                        return (false, error);
+                    }
+
+                    Directory.CreateDirectory(ConfDir);
+                    File.WriteAllText(ConfPath, configText, new UTF8Encoding(false));
+                    _logger.Info("[WebServer] 配置校验通过并已写入");
+
+                    if (_server.IsRunning)
+                    {
+                        return Reload();
+                    }
+
+                    return (true, "");
+                }
+                catch (Exception ex)
+                {
+                    return (false, ex.Message);
+                }
+            }
+        }
+
+        /// <summary>是否正在提供服务（语义：监听器已绑定）</summary>
+        public bool IsRunning()
+        {
+            lock (_sync) return _server.IsRunning;
+        }
+
+        /// <summary>引擎版本（取代原 nginx -v 输出，保证状态上报的 version 字段非空）</summary>
+        public string GetVersion() => _server.EngineVersion;
 
         // ---------- 内部辅助 ----------
 
-        private (int ExitCode, string Output) RunNginx(string args)
+        private bool TryLoadModel(out NginxConfModel model, out string error)
         {
-            var bin = ResolveBinaryOrNull();
-            if (bin == null) return (-1, MissingBinaryHint);
+            model = null;
+            error = "";
 
-            var psi = new ProcessStartInfo(bin, args)
+            if (!File.Exists(ConfPath))
             {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = RuntimeDir
-            };
-
-            using var proc = Process.Start(psi);
-            if (proc == null) return (-1, "无法启动 nginx 进程");
-
-            var output = proc.StandardError.ReadToEnd() + proc.StandardOutput.ReadToEnd();
-            proc.WaitForExit(15000);
-            return (proc.ExitCode, output.Trim());
-        }
-
-        private bool WaitForRunning(TimeSpan timeout)
-        {
-            var sw = Stopwatch.StartNew();
-            while (sw.Elapsed < timeout)
-            {
-                if (ReadPid().HasValue && IsPortListening())
-                {
-                    return true;
-                }
-                Thread.Sleep(200);
-            }
-            // 端口探测在受限环境可能不准，pid 文件存在且进程存活即可视为成功
-            return ReadPid().HasValue;
-        }
-
-        private bool IsPortListening()
-        {
-            try
-            {
-                using var client = new TcpClient();
-                var ar = client.BeginConnect("127.0.0.1", _config.Port, null, null);
-                if (!ar.AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(800)))
-                {
-                    return false;
-                }
-                client.EndConnect(ar);
-                return true;
-            }
-            catch
-            {
+                error = $"未找到配置文件：{ConfPath}";
                 return false;
             }
-        }
 
-        private int? ReadPid()
-        {
+            string text;
             try
             {
-                if (!File.Exists(PidPath)) return null;
-                var text = File.ReadAllText(PidPath).Trim();
-                return int.TryParse(text, out var pid) ? pid : (int?)null;
+                text = File.ReadAllText(ConfPath);
             }
-            catch
+            catch (Exception ex)
             {
-                return null;
+                error = $"读取配置文件失败：{ex.Message}";
+                return false;
             }
+
+            if (!NginxConfParser.Validate(text, out model, out var parseError))
+            {
+                error = parseError;
+                return false;
+            }
+
+            if (model.PrimaryServer?.Listen == null)
+            {
+                error = "配置缺少可用的 listen 指令";
+                return false;
+            }
+
+            return true;
         }
 
-        private string ResolveMimeTypesInclude()
+        private void LogWarnings(NginxConfModel model, string phase)
         {
-            // 优先复用随包 nginx 自带的 mime.types（绝对路径），否则内嵌常用映射
-            var bundled = Path.Combine(_baseDir, "nginx", "conf", "mime.types");
-            if (File.Exists(bundled))
-            {
-                return "\"" + bundled.Replace('\\', '/') + "\"";
-            }
+            if (model?.Warnings == null || model.Warnings.Count == 0) return;
 
-            return "mime.types";
+            const int maxItems = 5;
+            var items = model.Warnings.Take(maxItems).Select(w => w.Message);
+            var suffix = model.Warnings.Count > maxItems ? $"，另有 {model.Warnings.Count - maxItems} 条" : "";
+            _logger.Warning($"[WebServer] 配置{phase}提示（已忽略项）：{string.Join("；", items)}{suffix}");
         }
 
-        private static string FindInPath(string fileName)
+        private static string PrimaryRoot(NginxConfModel model)
         {
-            var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
-            foreach (var dir in pathEnv.Split(Path.PathSeparator))
+            var server = model?.PrimaryServer;
+            if (server == null) return "(未配置)";
+
+            foreach (var location in server.Locations)
             {
-                if (string.IsNullOrWhiteSpace(dir)) continue;
-                var full = Path.Combine(dir, fileName);
-                if (File.Exists(full)) return full;
+                if (!string.IsNullOrWhiteSpace(location.Root)) return location.Root;
             }
-            return null;
+
+            return string.IsNullOrWhiteSpace(server.Root) ? "(未配置)" : server.Root;
         }
     }
 }

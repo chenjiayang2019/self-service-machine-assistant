@@ -206,6 +206,8 @@ namespace ThisDLL.Infrastructure.Http
             _routeCache["POST:/camera/plugins/open-folder"] = HandleCameraPluginsOpenFolderAsync;
             _routeCache["GET:/system/settings"] = HandleSystemSettingsGetAsync;
             _routeCache["POST:/system/settings"] = HandleSystemSettingsSaveAsync;
+            // 摄像头设置 schema（静态精确路由：必须在 stream/options 前缀分支之前命中，否则会被当成 deviceId）
+            _routeCache["GET:/stream/options/schema"] = HandleStreamOptionsSchemaAsync;
         }
 
         #endregion
@@ -405,6 +407,13 @@ namespace ThisDLL.Infrastructure.Http
                 var providerId = path.Substring("camera/plugins/".Length,
                     path.Length - "camera/plugins/".Length - "/config".Length);
                 await HandlePluginConfigPostAsync(context, Uri.UnescapeDataString(providerId));
+                return true;
+            }
+
+            // 滤镜图片库：GET /overlay/images、POST /overlay/images?name=、GET|DELETE /overlay/images/{id}
+            if (pathLower.StartsWith("overlay/images"))
+            {
+                await HandleOverlayImageRequestAsync(context, path);
                 return true;
             }
 
@@ -1448,8 +1457,36 @@ namespace ThisDLL.Infrastructure.Http
                 try
                 {
                     var body = await ReadRequestBodyAsync(context);
-                    var options = JsonSerializer.Deserialize<StreamOptions>(body, CamelCaseOptions);
 
+                    // 键集白名单 + 类型/范围校验：已移除或未知参数必须显式报错，
+                    // 否则 System.Text.Json 会静默丢弃，形成「保存成功但其实没生效」的假象。
+                    using var document = JsonDocument.Parse(body);
+                    if (document.RootElement.ValueKind != JsonValueKind.Object)
+                    {
+                        await SendBadRequestAsync(context, "Invalid options format（需为 JSON 对象）");
+                        return;
+                    }
+
+                    var posted = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var property in document.RootElement.EnumerateObject())
+                    {
+                        posted[property.Name] = property.Value;
+                    }
+
+                    if (!CameraOptionsSchema.TryValidate(posted,
+                            name => OverlayImageCache.ResolvePath(name) != null,
+                            out var errors, out var unknownKeys))
+                    {
+                        await SendJsonResponseAsync(context, HttpStatusCode.BadRequest, new
+                        {
+                            status = "error",
+                            message = unknownKeys.Count > 0 ? "包含已移除或未知参数" : "参数校验失败",
+                            data = new { unknownKeys, errors }
+                        });
+                        return;
+                    }
+
+                    var options = JsonSerializer.Deserialize<StreamOptions>(body, CamelCaseOptions);
                     if (options == null)
                     {
                         await SendBadRequestAsync(context, "Invalid options format");
@@ -1459,6 +1496,10 @@ namespace ThisDLL.Infrastructure.Http
                     _cameraHandler.UpdateStreamOptions(deviceId, options);
                     await SendJsonResponseAsync(context, HttpStatusCode.OK,
                         new { status = "success", message = "Stream options updated", data = options });
+                }
+                catch (JsonException ex)
+                {
+                    await SendBadRequestAsync(context, $"JSON 解析失败：{ex.Message}");
                 }
                 catch (Exception ex)
                 {
@@ -1685,6 +1726,337 @@ namespace ThisDLL.Infrastructure.Http
             };
 
             return possiblePaths.FirstOrDefault(File.Exists);
+        }
+
+        #endregion
+
+        #region Camera Options Schema & Overlay Image Library
+
+        private const int MaxOverlayImageBytes = 4 * 1024 * 1024;
+
+        /// <summary>摄像头设置 schema：分组控件 + 能力展示 + 检测器诊断（设置页据此渲染，杜绝前后端字段漂移）</summary>
+        private async Task HandleStreamOptionsSchemaAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            var detectors = GetDetectorStatusSafe();
+
+            await SendJsonResponseAsync(context, HttpStatusCode.OK, new
+            {
+                status = "success",
+                data = new
+                {
+                    version = CameraOptionsSchema.SchemaVersion,
+                    groups = CameraOptionsSchema.BuildGroups(detectors.FaceCascadeLoaded),
+                    capabilities = new
+                    {
+                        currentEngine = _settings.CameraEngine,
+                        captureResolutions = new[] { "640x480", "1280x720", "1920x1080" },
+                        captureFpsOptions = new[] { 30, 25, 15 },
+                        captureSideSwitchable = false,
+                        note = "分辨率以输出软缩放实现；采集侧分辨率由摄像头能力决定"
+                    },
+                    diagnostics = new
+                    {
+                        faceCascadeLoaded = detectors.FaceCascadeLoaded,
+                        eyeCascadeLoaded = detectors.EyeCascadeLoaded,
+                        qrAvailable = detectors.QrAvailable,
+                        overlayDir = OverlayImageCache.Directory
+                    }
+                }
+            });
+        }
+
+        /// <summary>检测器就绪状态（引擎未就绪时返回全 false，不抛异常）</summary>
+        private DetectorStatus GetDetectorStatusSafe()
+        {
+            try
+            {
+                return _cameraHandler?.GetDetectorStatus() ?? new DetectorStatus();
+            }
+            catch
+            {
+                return new DetectorStatus();
+            }
+        }
+
+        /// <summary>滤镜图片库统一入口（按方法与路径后缀分发）</summary>
+        private async Task HandleOverlayImageRequestAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            OverlayImageCache.EnsurePhysicalDirectory();
+
+            var name = path.Length > "overlay/images".Length
+                ? Uri.UnescapeDataString(path.Substring("overlay/images".Length).Trim('/'))
+                : "";
+
+            var method = context.Request.HttpMethod;
+
+            if (method == "GET" && name.Length == 0)
+            {
+                await SendOverlayImageListAsync(context);
+                return;
+            }
+
+            if (method == "GET" && name.Length > 0)
+            {
+                await SendOverlayImageFileAsync(context, name);
+                return;
+            }
+
+            if (method == "POST" && name.Length == 0)
+            {
+                await HandleOverlayImageUploadAsync(context);
+                return;
+            }
+
+            if (method == "DELETE" && name.Length > 0)
+            {
+                await DeleteOverlayImageAsync(context, name);
+                return;
+            }
+
+            await SendMethodNotAllowedAsync(context);
+        }
+
+        /// <summary>图片库列表（供设置页选择叠加图片）</summary>
+        private async Task SendOverlayImageListAsync(HttpListenerContext context)
+        {
+            var items = new List<object>();
+
+            try
+            {
+                var files = Directory.Exists(OverlayImageCache.Directory)
+                    ? Directory.GetFiles(OverlayImageCache.Directory, "*", SearchOption.TopDirectoryOnly)
+                    : Array.Empty<string>();
+
+                foreach (var file in files.OrderByDescending(File.GetLastWriteTimeUtc))
+                {
+                    var info = new FileInfo(file);
+                    var (width, height) = OverlayImageCache.TryReadSize(file);
+                    items.Add(new
+                    {
+                        id = info.Name,
+                        name = info.Name,
+                        sizeBytes = info.Length,
+                        width,
+                        height,
+                        modifiedAt = info.LastWriteTime.ToString("s")
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning($"[Overlay] 读取图片库失败：{ex.Message}");
+            }
+
+            await SendJsonResponseAsync(context, HttpStatusCode.OK, new { status = "success", data = items });
+        }
+
+        /// <summary>回传图片原始字节（供设置页预览）</summary>
+        private async Task SendOverlayImageFileAsync(HttpListenerContext context, string name)
+        {
+            var fullPath = OverlayImageCache.ResolvePath(name);
+            if (fullPath == null)
+            {
+                await SendNotFoundAsync(context, "图片不存在");
+                return;
+            }
+
+            try
+            {
+                var bytes = File.ReadAllBytes(fullPath);
+                await SendBinaryResponseAsync(context, HttpStatusCode.OK, DetectImageContentType(bytes), bytes);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error($"[Overlay] 读取图片失败：{name}", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
+        /// <summary>上传叠加图片（raw body + ?name=，二进制安全、限长 4MB、按魔数判类型）</summary>
+        private async Task HandleOverlayImageUploadAsync(HttpListenerContext context)
+        {
+            var name = Uri.UnescapeDataString(GetQueryValue(context.Request.Url?.Query, "name") ?? "");
+
+            if (name.Length == 0)
+            {
+                await SendBadRequestAsync(context, "缺少图片名（请使用 ?name=logo.png）");
+                return;
+            }
+
+            if (!OverlayImageCache.IsSafeName(name))
+            {
+                await SendBadRequestAsync(context, "图片名非法：仅允许字母数字与 . _ -，长度≤64，且不能是系统保留名");
+                return;
+            }
+
+            if (context.Request.ContentLength64 > MaxOverlayImageBytes)
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.RequestEntityTooLarge,
+                    new { status = "error", message = $"图片超过 {MaxOverlayImageBytes / 1024 / 1024}MB 上限" });
+                return;
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = await ReadRequestBodyBytesAsync(context, MaxOverlayImageBytes);
+            }
+            catch (InvalidOperationException ex)
+            {
+                await SendBadRequestAsync(context, ex.Message);
+                return;
+            }
+
+            var contentType = DetectImageContentType(bytes);
+            if (contentType != "image/png" && contentType != "image/jpeg" && contentType != "image/gif" &&
+                contentType != "image/webp" && contentType != "image/bmp")
+            {
+                await SendBadRequestAsync(context, "仅支持 PNG/JPEG/GIF/WebP/BMP 图片（按文件内容判定）");
+                return;
+            }
+
+            try
+            {
+                OverlayImageCache.EnsurePhysicalDirectory();
+                var targetPath = Path.Combine(OverlayImageCache.Directory, name);
+                File.WriteAllBytes(targetPath, bytes);
+
+                var (width, height) = OverlayImageCache.TryReadSize(targetPath);
+                _logger.Info($"[Overlay] 已保存叠加图片 {name}（{bytes.Length} 字节，{width}x{height}）");
+
+                await SendJsonResponseAsync(context, HttpStatusCode.OK, new
+                {
+                    status = "success",
+                    data = new { id = name, name, sizeBytes = bytes.Length, width, height }
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.Error($"[Overlay] 保存叠加图片失败：{name}", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
+        /// <summary>删除叠加图片（被取流设备引用时返回 409）</summary>
+        private async Task DeleteOverlayImageAsync(HttpListenerContext context, string name)
+        {
+            var fullPath = OverlayImageCache.ResolvePath(name);
+            if (fullPath == null)
+            {
+                await SendNotFoundAsync(context, "图片不存在");
+                return;
+            }
+
+            try
+            {
+                var activeIds = _cameraHandler?.GetActiveDeviceIds() ?? Array.Empty<string>();
+                var inUse = activeIds.Any(id =>
+                {
+                    var options = _cameraHandler.GetStreamOptions(id);
+                    return options != null &&
+                           string.Equals(options.OverlayImageName, name, StringComparison.OrdinalIgnoreCase);
+                });
+
+                if (inUse)
+                {
+                    await SendJsonResponseAsync(context, HttpStatusCode.Conflict,
+                        new { status = "error", message = "该图片正在被取流设备使用，请先取消叠加或停止设备" });
+                    return;
+                }
+
+                File.Delete(fullPath);
+                _logger.Info($"[Overlay] 已删除叠加图片 {name}");
+                await SendJsonResponseAsync(context, HttpStatusCode.OK, new { status = "success", message = "已删除" });
+            }
+            catch (Exception ex)
+            {
+                _logger.Error($"[Overlay] 删除叠加图片失败：{name}", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
+        /// <summary>按魔数判定图片类型（上传与预览共用）</summary>
+        private static string DetectImageContentType(byte[] bytes)
+        {
+            if (bytes.Length >= 4 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) return "image/png";
+            if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return "image/jpeg";
+            if (bytes.Length >= 3 && bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F') return "image/gif";
+            if (bytes.Length >= 12 && bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P') return "image/webp";
+            if (bytes.Length >= 2 && bytes[0] == (byte)'B' && bytes[1] == (byte)'M') return "image/bmp";
+            return "application/octet-stream";
+        }
+
+        /// <summary>读取请求体原始字节（二进制安全，用于图片上传）；超限抛 InvalidOperationException</summary>
+        private static async Task<byte[]> ReadRequestBodyBytesAsync(HttpListenerContext context, int maxBytes)
+        {
+            using var buffer = new MemoryStream();
+            var chunk = new byte[81920];
+
+            int read;
+            while ((read = await context.Request.InputStream.ReadAsync(chunk, 0, chunk.Length)) > 0)
+            {
+                if (buffer.Length + read > maxBytes)
+                {
+                    throw new InvalidOperationException($"请求体超过 {maxBytes} 字节上限");
+                }
+
+                buffer.Write(chunk, 0, read);
+            }
+
+            return buffer.ToArray();
+        }
+
+        /// <summary>查询串取值（大小写不敏感）</summary>
+        private static string GetQueryValue(string query, string key)
+        {
+            if (string.IsNullOrEmpty(query)) return null;
+
+            foreach (var pair in query.TrimStart('?').Split('&'))
+            {
+                var index = pair.IndexOf('=');
+                if (index <= 0) continue;
+                if (string.Equals(pair.Substring(0, index), key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return pair.Substring(index + 1);
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>回传二进制响应（图片预览用）</summary>
+        private async Task SendBinaryResponseAsync(HttpListenerContext context, HttpStatusCode statusCode, string contentType, byte[] bytes)
+        {
+            try
+            {
+                context.Response.ContentType = contentType;
+                context.Response.ContentLength64 = bytes.Length;
+                context.Response.StatusCode = (int)statusCode;
+                context.Response.Headers["Cache-Control"] = "no-store";
+                await context.Response.OutputStream.WriteAsync(bytes, 0, bytes.Length);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error("[SendBinaryResponseAsync] Error", ex);
+            }
+            finally
+            {
+                SafeCloseResponse(context);
+            }
         }
 
         #endregion

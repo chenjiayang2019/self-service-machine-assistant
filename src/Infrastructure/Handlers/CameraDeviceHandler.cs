@@ -15,53 +15,30 @@ namespace ThisDLL.Infrastructure.Handlers
 
     public class StreamOptions
     {
-        public bool Grayscale { get; set; }
-        public bool Blur { get; set; }
-        public int BlurKernelSize { get; set; } = 5;
-        public bool EdgeDetection { get; set; }
-        public string EdgeMethod { get; set; } = "canny";
-        public int CannyThreshold1 { get; set; } = 50;
-        public int CannyThreshold2 { get; set; } = 150;
-        public bool FaceDetection { get; set; }
-        public bool MotionDetection { get; set; }
-        public double MotionThreshold { get; set; } = 25;
-        public bool QrCodeDetection { get; set; }
-        public bool Sharpen { get; set; }
-        public bool ContrastEnhance { get; set; }
-        public double ContrastAlpha { get; set; } = 1.5;
-        public int ContrastBeta { get; set; } = 0;
+        // ---------- 分辨率（输出软缩放） ----------
+        /// <summary>输出分辨率：original | 640x480 | 800x600 | 1280x720 | 1920x1080 | custom</summary>
+        public string Resolution { get; set; } = "original";
+        /// <summary>自定义输出宽（仅 resolution=custom 生效）</summary>
+        public int OutputWidth { get; set; } = 640;
+        /// <summary>自定义输出高（仅 resolution=custom 生效）</summary>
+        public int OutputHeight { get; set; } = 480;
+
+        // ---------- 几何变换 ----------
         public bool Flip { get; set; }
         public int FlipCode { get; set; } = 1;
         public bool Rotate { get; set; }
         public double RotateAngle { get; set; } = 90;
-        public bool Resize { get; set; }
-        public int ResizeWidth { get; set; } = 640;
-        public int ResizeHeight { get; set; } = 480;
-        public bool DrawTimestamp { get; set; }
-        public bool DrawFps { get; set; }
-        public int JpegQuality { get; set; } = 75;
+
+        // ---------- 图像增强 ----------
         public bool HistogramEqualize { get; set; }
-        public bool Sepia { get; set; }
-        public bool Invert { get; set; }
-        public bool Emboss { get; set; }
-        public bool Dilate { get; set; }
-        public bool Erode { get; set; }
-        public int MorphKernelSize { get; set; } = 3;
-        public bool Threshold { get; set; }
-        public int ThresholdValue { get; set; } = 127;
-        public string ThresholdType { get; set; } = "binary";
-        public bool Contours { get; set; }
-        public bool HoughLines { get; set; }
-        public bool CornerDetection { get; set; }
         public bool MedianBlur { get; set; }
         public int MedianKernelSize { get; set; } = 5;
         public bool BilateralFilter { get; set; }
         public int BilateralD { get; set; } = 9;
         public int BilateralSigmaColor { get; set; } = 75;
         public int BilateralSigmaSpace { get; set; } = 75;
-        public bool AdaptiveThreshold { get; set; }
-        public int AdaptiveBlockSize { get; set; } = 11;
-        public int AdaptiveC { get; set; } = 2;
+
+        // ---------- 颜色过滤 ----------
         public bool ColorFilter { get; set; }
         public int ColorMinH { get; set; } = 0;
         public int ColorMaxH { get; set; } = 180;
@@ -69,12 +46,36 @@ namespace ThisDLL.Infrastructure.Handlers
         public int ColorMaxS { get; set; } = 255;
         public int ColorMinV { get; set; } = 50;
         public int ColorMaxV { get; set; } = 255;
-        public bool BackgroundSubtract { get; set; }
-        public bool OpticalFlow { get; set; }
-        public bool CartoonEffect { get; set; }
-        public bool SketchEffect { get; set; }
+
+        // ---------- 检测 ----------
+        public bool FaceDetection { get; set; }
+        public bool MotionDetection { get; set; }
+        public double MotionThreshold { get; set; } = 25;
+        public bool QrCodeDetection { get; set; }
+
+        // ---------- 滤镜图片叠加 ----------
+        public bool OverlayImageEnabled { get; set; }
+        /// <summary>图片文件名（runtime\overlays 目录内的 id）</summary>
+        public string OverlayImageName { get; set; } = "";
+        /// <summary>位置：top-left|top-center|top-right|middle-left|center|middle-right|bottom-left|bottom-center|bottom-right|custom</summary>
+        public string OverlayPosition { get; set; } = "bottom-right";
+        /// <summary>自定义位置 X（仅 overlayPosition=custom 生效，像素）</summary>
+        public int OverlayX { get; set; }
+        /// <summary>自定义位置 Y（仅 overlayPosition=custom 生效，像素）</summary>
+        public int OverlayY { get; set; }
+        /// <summary>叠加宽度占帧宽比例（0.05~1）</summary>
+        public double OverlayScale { get; set; } = 0.2;
+        /// <summary>透明度（0.1~1）</summary>
+        public double OverlayOpacity { get; set; } = 1.0;
+        /// <summary>是否保持图片宽高比</summary>
+        public bool OverlayKeepAspect { get; set; } = true;
+
+        // ---------- 水印与编码 ----------
         public bool Watermark { get; set; }
         public string WatermarkText { get; set; } = "OpenCV";
+        public bool DrawTimestamp { get; set; }
+        public bool DrawFps { get; set; }
+        public int JpegQuality { get; set; } = 75;
     }
 
     public class FaceInfo
@@ -102,6 +103,15 @@ namespace ThisDLL.Infrastructure.Handlers
         public int Y { get; set; }
     }
 
+    /// <summary>检测器加载状态（级联/二维码/叠加图片是否可用，供接口与设置页查看）</summary>
+    public class DetectorStatus
+    {
+        public bool FaceCascadeLoaded { get; set; }
+        public bool EyeCascadeLoaded { get; set; }
+        public bool QrAvailable { get; set; }
+        public bool OverlayImageLoaded { get; set; }
+    }
+
     public class DetectionResult
     {
         public DateTime Timestamp { get; set; }
@@ -111,6 +121,8 @@ namespace ThisDLL.Infrastructure.Handlers
         public int MotionCount { get; set; }
         public int FaceCount { get; set; }
         public int QrCodeCount { get; set; }
+        /// <summary>检测器就绪状态（缺失级联时一眼可见）</summary>
+        public DetectorStatus Detectors { get; set; } = new();
     }
 
     #endregion
@@ -459,6 +471,17 @@ namespace ThisDLL.Infrastructure.Handlers
             return _frameTimestamps.TryGetValue(deviceId, out var ts)
                 ? (DateTime.Now - ts).TotalMilliseconds
                 : -1;
+        }
+
+        /// <summary>检测器就绪状态：人脸/眼睛级联缺失时接口与设置页可直接看到</summary>
+        public DetectorStatus GetDetectorStatus()
+        {
+            return new DetectorStatus
+            {
+                FaceCascadeLoaded = _detectionEngine?.FaceCascadeLoaded ?? false,
+                EyeCascadeLoaded = _detectionEngine?.EyeCascadeLoaded ?? false,
+                QrAvailable = _detectionEngine?.QrAvailable ?? false
+            };
         }
 
         #endregion

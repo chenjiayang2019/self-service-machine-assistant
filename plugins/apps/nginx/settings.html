@@ -99,11 +99,11 @@
             <input type="text" id="cfg_rootDir" value="wwwroot" />
         </div>
         <div class="set-item">
-            <label class="set-label">nginx 可执行文件路径（留空则优先 主程序目录\nginx\nginx.exe，否则取 PATH）</label>
-            <input type="text" id="cfg_executablePath" placeholder="留空自动探测" />
+            <label class="set-label">可执行文件路径（已弃用：内置前端服务无需 nginx 二进制，留空即可）</label>
+            <input type="text" id="cfg_executablePath" placeholder="已弃用" disabled />
         </div>
         <div class="set-item">
-            <label class="set-label">nginx.conf 路径（留空则使用运行时自动生成的配置）</label>
+            <label class="set-label">配置文件路径（留空则使用运行时自动生成的 nginx 风格配置；语法与 nginx 兼容）</label>
             <input type="text" id="cfg_confPath" placeholder="留空自动生成" />
         </div>
         <div class="set-item">

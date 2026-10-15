@@ -28,6 +28,9 @@ admin/dist/
 # Terminal runtime logs (repo-root runs)
 logs/
 
+# Terminal runtime assets (上传的滤镜图片等，运行期生成，不入库)
+runtime/
+
 # Camera plugin build/deployment outputs (plugin projects output beside manifest)
 plugins/cameras/*/*.dll
 plugins/cameras/*/*.pdb

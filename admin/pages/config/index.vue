@@ -143,6 +143,25 @@ async function resetDevice(spec: any) {
     busy.value = ''
   }
 }
+
+// ---------- 下发对象切换（全局默认值 / 按设备覆盖，共用同一张表单） ----------
+const scope = ref<'global' | 'device'>('global')
+
+/** 当前下发对象对应的表单草稿：全局 → draft，设备 → deviceDraft */
+const activeDraft = computed<Record<string, any>>(() => (scope.value === 'global' ? draft : deviceDraft))
+
+/** 当前下发对象下该项是否已设置 */
+const activeSet = (key: string) => (scope.value === 'global' ? hasGlobal(key) : hasDevice(key))
+
+async function saveActive(spec: any) {
+  if (scope.value === 'global') await saveGlobal(spec)
+  else await saveDevice(spec)
+}
+
+async function resetActive(spec: any) {
+  if (scope.value === 'global') await resetGlobal(spec)
+  else await resetDevice(spec)
+}
 </script>
 
 <template>
@@ -153,104 +172,80 @@ async function resetDevice(spec: any) {
     </p>
 
     <div class="card">
-      <h2>全局默认值</h2>
+      <h2>终端配置</h2>
       <div class="toolbar">
-        <span class="badge info">配置版本 v{{ version }}</span>
-        <span class="muted">任一配置项下发/删除后版本号自增，终端据此重新拉取</span>
-        <span class="spacer" />
-        <button class="btn ghost" @click="refreshConfig()">刷新</button>
-      </div>
-
-      <div v-for="group in groups" :key="group">
-        <h3 class="group-title">{{ group }}</h3>
-        <div v-for="spec in keysOfGroup(group)" :key="spec.key" class="cfg-row">
-          <div class="cfg-label">
-            <span>{{ spec.label }}</span>
-            <code class="mono muted">{{ spec.key }}</code>
-          </div>
-          <div class="cfg-input">
-            <select v-if="spec.type === 'bool'" v-model="draft[spec.key]">
-              <option :value="true">开启</option>
-              <option :value="false">关闭</option>
-            </select>
-            <input
-              v-else-if="spec.type === 'int'"
-              v-model="draft[spec.key]"
-              type="number"
-              :min="spec.min"
-              :max="spec.max"
-            />
-            <input v-else v-model="draft[spec.key]" type="text" :maxlength="spec.maxLength" />
-            <span v-if="spec.type === 'int'" class="muted range">范围 {{ spec.min }}~{{ spec.max }}</span>
-          </div>
-          <div class="cfg-state">
-            <span class="badge" :class="hasGlobal(spec.key) ? 'ok' : 'off'">
-              {{ hasGlobal(spec.key) ? '已下发' : '未下发' }}
-            </span>
-            <span v-if="isWarnValue(spec, draft[spec.key])" class="badge warn">该端口与主程序冲突</span>
-          </div>
-          <div class="cfg-actions">
-            <button class="btn ghost small" :disabled="busy === spec.key" @click="saveGlobal(spec)">下发</button>
-            <button class="btn ghost small" :disabled="busy === spec.key || !hasGlobal(spec.key)" @click="resetGlobal(spec)">回退本地</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>按设备覆盖</h2>
-      <div class="toolbar">
-        <select v-model="selectedDevice">
+        <label class="muted">下发对象</label>
+        <select v-model="scope">
+          <option value="global">全局默认值（所有终端）</option>
+          <option value="device">按设备覆盖</option>
+        </select>
+        <select v-if="scope === 'device'" v-model="selectedDevice">
           <option value="">请选择设备</option>
           <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">
             {{ d.deviceName || d.deviceId }}
           </option>
         </select>
-        <span class="muted">覆盖项仅对该设备生效，优先于全局默认值</span>
+        <span class="badge info">配置版本 v{{ version }}</span>
+        <span class="spacer" />
+        <button class="btn ghost" @click="refreshConfig()">刷新</button>
       </div>
 
-      <div v-if="!selectedDevice" class="empty">请选择设备后设置覆盖项</div>
-      <div v-else class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr><th>配置项</th><th>该设备覆盖值</th><th>覆盖状态</th><th>全局值</th><th></th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="spec in schemaKeys" :key="spec.key">
-              <td>
-                {{ spec.label }}
-                <div class="mono muted">{{ spec.key }}</div>
-              </td>
-              <td>
-                <select v-if="spec.type === 'bool'" v-model="deviceDraft[spec.key]">
-                  <option :value="true">开启</option>
-                  <option :value="false">关闭</option>
-                </select>
-                <input
-                  v-else-if="spec.type === 'int'"
-                  v-model="deviceDraft[spec.key]"
-                  type="number"
-                  :min="spec.min"
-                  :max="spec.max"
-                />
-                <input v-else v-model="deviceDraft[spec.key]" type="text" :maxlength="spec.maxLength" />
-              </td>
-              <td>
-                <span class="badge" :class="hasDevice(spec.key) ? 'ok' : 'off'">
-                  {{ hasDevice(spec.key) ? '已覆盖' : '未覆盖' }}
-                </span>
-              </td>
-              <td class="muted">
-                {{ hasGlobal(spec.key) ? globalConfig[spec.key] : '未下发（走本地）' }}
-              </td>
-              <td class="cfg-actions">
-                <button class="btn ghost small" :disabled="busy === spec.key" @click="saveDevice(spec)">覆盖</button>
-                <button class="btn ghost small" :disabled="busy === spec.key || !hasDevice(spec.key)" @click="resetDevice(spec)">取消覆盖</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <p class="muted" style="margin-top: -6px">
+        {{
+          scope === 'global'
+            ? '下发到全局默认值，所有终端生效；未下发的项由终端使用本地配置。任一配置项增/改/删后版本号自增，终端据此重新拉取。'
+            : '覆盖项仅对该设备生效，优先于全局默认值；取消覆盖后回落全局值（若有）或终端本地配置。'
+        }}
+      </p>
+
+      <div v-if="scope === 'device' && !selectedDevice" class="empty">请选择设备后设置覆盖项</div>
+      <template v-else>
+        <div v-for="group in groups" :key="group">
+          <h3 class="group-title">{{ group }}</h3>
+          <div v-for="spec in keysOfGroup(group)" :key="spec.key" class="cfg-row">
+            <div class="cfg-label">
+              <span>{{ spec.label }}</span>
+              <code class="mono muted">{{ spec.key }}</code>
+            </div>
+            <div class="cfg-input">
+              <select v-if="spec.type === 'bool'" v-model="activeDraft[spec.key]">
+                <option :value="true">开启</option>
+                <option :value="false">关闭</option>
+              </select>
+              <input
+                v-else-if="spec.type === 'int'"
+                v-model="activeDraft[spec.key]"
+                type="number"
+                :min="spec.min"
+                :max="spec.max"
+              />
+              <input v-else v-model="activeDraft[spec.key]" type="text" :maxlength="spec.maxLength" />
+              <span v-if="spec.type === 'int'" class="muted range">范围 {{ spec.min }}~{{ spec.max }}</span>
+            </div>
+            <div class="cfg-state">
+              <span class="badge" :class="activeSet(spec.key) ? 'ok' : 'off'">
+                {{
+                  scope === 'global'
+                    ? (activeSet(spec.key) ? '已下发' : '未下发')
+                    : (activeSet(spec.key) ? '已覆盖' : '未覆盖')
+                }}
+              </span>
+              <span v-if="scope === 'device'" class="muted">
+                全局：{{ hasGlobal(spec.key) ? globalConfig[spec.key] : '未下发（走本地）' }}
+              </span>
+              <span v-if="isWarnValue(spec, activeDraft[spec.key])" class="badge warn">该端口与主程序冲突</span>
+            </div>
+            <div class="cfg-actions">
+              <button class="btn ghost small" :disabled="busy === spec.key" @click="saveActive(spec)">
+                {{ scope === 'global' ? '下发' : '覆盖' }}
+              </button>
+              <button class="btn ghost small" :disabled="busy === spec.key || !activeSet(spec.key)" @click="resetActive(spec)">
+                {{ scope === 'global' ? '回退本地' : '取消覆盖' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
     </div>
 
     <AppToast :text="toast.text" :ok="toast.ok" />

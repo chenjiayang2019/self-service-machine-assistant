@@ -42,16 +42,27 @@ namespace ThisDLL.Infrastructure.Camera.Engine
                     _faceCascade = new CascadeClassifier(faceCascadePath);
                     _logger.Info($"[DetectionEngine] Face cascade loaded from {faceCascadePath}");
                 }
+                else
+                {
+                    // 缺失即显式告警（列出候选路径）：避免「开关打开但没有检出」这种静默失败
+                    _logger.Warning($"[DetectionEngine] 人脸级联缺失：未在 {Path.Combine(baseDir, "config", "haarcascade_frontalface_default.xml")} "
+                                    + $"或 {Path.Combine(baseDir, "haarcascade_frontalface_default.xml")} 找到 haarcascade_frontalface_default.xml "
+                                    + "—— 人脸检测已禁用（faceDetection 开关无效）。请检查 config 目录或改用已随包该文件的版本。");
+                }
 
                 if (eyeCascadePath != null)
                 {
                     _eyeCascade = new CascadeClassifier(eyeCascadePath);
                     _logger.Info($"[DetectionEngine] Eye cascade loaded from {eyeCascadePath}");
                 }
+                else
+                {
+                    _logger.Warning("[DetectionEngine] 眼睛级联缺失（haarcascade_eye.xml）：人脸框仍可检出，但 eyeCount 恒为 0。");
+                }
 
                 _qrDetector = new QRCodeDetector();
                 _detectorsInitialized = true;
-                _logger.Info("[DetectionEngine] Detectors initialized");
+                _logger.Info($"[DetectionEngine] Detectors initialized (face={FaceCascadeLoaded}, eye={EyeCascadeLoaded}, qr={QrAvailable})");
             }
             catch (Exception ex)
             {
@@ -75,10 +86,29 @@ namespace ThisDLL.Infrastructure.Camera.Engine
             return null;
         }
 
+        /// <summary>人脸级联是否已成功加载（缺失时 faceDetection 开关无效）</summary>
+        public bool FaceCascadeLoaded => _faceCascade != null;
+
+        /// <summary>眼睛级联是否已成功加载</summary>
+        public bool EyeCascadeLoaded => _eyeCascade != null;
+
+        /// <summary>二维码检测器是否可用</summary>
+        public bool QrAvailable => _qrDetector != null;
+
         /// <summary>按 StreamOptions 开关执行检测，结果写入 result</summary>
         public void RunDetections(FrameProcessingContext context, StreamOptions options,
             DetectionResult result, string deviceId)
         {
+            // 每帧回填检测器就绪状态：接口/设置页可直接断言「级联到底加载没有」
+            result.Detectors = new DetectorStatus
+            {
+                FaceCascadeLoaded = FaceCascadeLoaded,
+                EyeCascadeLoaded = EyeCascadeLoaded,
+                QrAvailable = QrAvailable,
+                OverlayImageLoaded = !options.OverlayImageEnabled
+                                     || OverlayImageCache.ResolvePath(options.OverlayImageName) != null
+            };
+
             if (options.FaceDetection && _faceCascade != null)
             {
                 RunFaceDetection(context, result);

@@ -23,5 +23,8 @@ namespace ThisDLL.Infrastructure.Handlers
 
         /// <summary>指定设备最后收到帧距今的毫秒数；未收到过帧返回 -1</summary>
         double GetLastFrameAgeMs(string deviceId);
+
+        /// <summary>检测器就绪状态（人脸/眼睛级联、二维码是否可用），供 schema 诊断与接口查看</summary>
+        DetectorStatus GetDetectorStatus();
     }
 }

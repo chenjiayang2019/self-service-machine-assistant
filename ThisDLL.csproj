@@ -75,6 +75,14 @@
     <None Include="config\index.html">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- 人脸/眼睛检测级联（OpenCV Apache-2.0）：必须随构建复制到输出目录，
+         否则房间里的 DetectionEngine 找不到文件，人脸检测会静默失效 -->
+    <None Include="config\haarcascade_frontalface_default.xml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="config\haarcascade_eye.xml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <EmbeddedResource Include="resources\icon.ico" />
   </ItemGroup>
 
