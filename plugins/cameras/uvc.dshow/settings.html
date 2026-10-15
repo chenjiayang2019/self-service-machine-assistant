@@ -58,6 +58,24 @@
             background: #fff;
         }
 
+        /* 宽分组：占两列（如「图片叠加」字段较多） */
+        .option-group.wide { grid-column: span 2; }
+
+        /* 宽分组内部也按两列排布，充分利用卡片宽度；复合控件与提示独占整行 */
+        .option-group.wide {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            column-gap: 14px;
+            align-content: start;
+        }
+        .option-group.wide > h4 { grid-column: 1 / -1; }
+        .option-group.wide > .option-block,
+        .option-group.wide > .banner { grid-column: 1 / -1; }
+
+        @media (max-width: 620px) {
+            .option-group.wide { grid-column: span 1; grid-template-columns: 1fr; }
+        }
+
         .option-group h4 {
             margin-bottom: 10px;
             color: #1b1b1b;
@@ -69,11 +87,14 @@
         .option-item {
             display: flex;
             align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
             margin-bottom: 8px;
         }
 
-        .option-item label {
-            flex: 1;
+        .option-item > label {
+            flex: 1 1 auto;
+            min-width: 88px;
             font-size: 13px;
             color: #444;
         }
@@ -111,8 +132,20 @@
 
         .hint { font-size: 11px; color: #999; margin-top: -4px; margin-bottom: 8px; }
 
-        .img-tools { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-        .img-preview { max-width: 100%; max-height: 64px; border: 1px solid #e6e6e6; border-radius: 6px; margin-top: 8px; display: none; }
+        /* 图片叠加等复合控件：整体成块，行内各行独立排布 */
+        .option-block { margin-bottom: 4px; }
+
+        .img-tools {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin: 0 0 6px 0;
+        }
+
+        .img-tools input[type="file"] { font-size: 11px; max-width: 100%; }
+
+        .img-preview { max-width: 100%; max-height: 64px; border: 1px solid #e6e6e6; border-radius: 6px; margin-top: 4px; display: none; }
     </style>
 </head>
 <body>
@@ -174,6 +207,8 @@
             (schema.groups || []).forEach(group => {
                 const box = document.createElement('div');
                 box.className = 'option-group';
+                // 字段较多的分组占两列宽度
+                if (group.id === 'overlay') box.classList.add('wide');
 
                 const title = document.createElement('h4');
                 title.textContent = group.label;
@@ -227,33 +262,38 @@
                 });
 
                 if (control.type === 'image') {
+                    // 图片控件单独成块：选择框一行，上传/删除一行，提示与预览各占一行（避免把标签挤成竖排）
                     input.id = 'opt_' + control.key;
                     item.appendChild(input);
+
+                    const block = document.createElement('div');
+                    block.className = 'option-block';
+                    block.appendChild(item);
 
                     const tools = document.createElement('div');
                     tools.className = 'img-tools';
                     tools.innerHTML = `
-                        <input type="file" id="overlayUploadFile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" style="font-size:11px" />
+                        <input type="file" id="overlayUploadFile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" />
                         <button class="btn" id="overlayUploadBtn" type="button">上传到图片库</button>
                         <button class="btn btn-danger" id="overlayDeleteBtn" type="button">删除所选</button>`;
-                    item.appendChild(tools);
+                    block.appendChild(tools);
 
                     const preview = document.createElement('img');
                     preview.id = 'overlayPreview';
                     preview.className = 'img-preview';
-                    item.appendChild(preview);
+                    block.appendChild(preview);
 
                     const hint = document.createElement('div');
                     hint.className = 'hint';
                     hint.textContent = '图片存于终端 runtime\\overlays，上传后即可选择并实时叠加';
-                    item.appendChild(hint);
+                    block.appendChild(hint);
 
                     setTimeout(() => {
                         document.getElementById('overlayUploadBtn').onclick = uploadOverlayImage;
                         document.getElementById('overlayDeleteBtn').onclick = deleteOverlayImage;
                     }, 0);
 
-                    return item;
+                    return block;
                 }
             } else if (control.type === 'int' || control.type === 'float') {
                 input = document.createElement('input');

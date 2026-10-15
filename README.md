@@ -426,10 +426,6 @@ Content-Type: application/json
 | bilateralD | int | 9 | 双边滤波 D |
 | bilateralSigmaColor | int | 75 | 双边滤波 σColor |
 | bilateralSigmaSpace | int | 75 | 双边滤波 σSpace |
-| colorFilter | boolean | false | HSV 颜色过滤 |
-| colorMinH/colorMaxH | int | 0/180 | H 范围 |
-| colorMinS/colorMaxS | int | 50/255 | S 范围 |
-| colorMinV/colorMaxV | int | 50/255 | V 范围 |
 | faceDetection | boolean | false | 人脸检测（依赖 `config/haarcascade_frontalface_default.xml`，缺失时开关不生效） |
 | motionDetection | boolean | false | 运动检测 |
 | motionThreshold | double | 25 | 运动检测阈值 |

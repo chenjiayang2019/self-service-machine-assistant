@@ -1046,6 +1046,11 @@ namespace ThisDLL.Infrastructure.Http
                 var buffer = await File.ReadAllBytesAsync(filePath);
                 context.Response.ContentType = contentType;
                 context.Response.ContentLength64 = buffer.Length;
+                // 设置页等 HTML 不允许缓存：插件升级后必须立即看到新页面
+                if (ext == ".html" || ext == ".htm")
+                {
+                    context.Response.Headers["Cache-Control"] = "no-cache, no-store, must-revalidate";
+                }
                 await context.Response.OutputStream.WriteAsync(buffer, 0, buffer.Length);
             }
             catch (Exception ex)
@@ -2074,6 +2079,8 @@ namespace ThisDLL.Infrastructure.Http
                 context.Response.ContentType = JsonContentType;
                 context.Response.ContentLength64 = buffer.Length;
                 context.Response.StatusCode = (int)statusCode;
+                // 接口均为实时数据（如摄像头 schema/options）：禁止浏览器启发式缓存，避免升级后仍读到旧结果
+                context.Response.Headers["Cache-Control"] = "no-store";
                 await context.Response.OutputStream.WriteAsync(buffer, 0, buffer.Length);
             }
             catch (Exception ex)

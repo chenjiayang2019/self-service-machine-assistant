@@ -119,20 +119,6 @@ namespace ThisDLL.Infrastructure.Http
                 },
                 new OptionGroup
                 {
-                    Id = "colorFilter", Label = "颜色过滤",
-                    Controls = new List<OptionControl>
-                    {
-                        Bool("colorFilter", "启用 HSV 颜色过滤", false),
-                        Number("colorMinH", "H 最小", 0, 0, 180, 1),
-                        Number("colorMaxH", "H 最大", 180, 0, 180, 1),
-                        Number("colorMinS", "S 最小", 50, 0, 255, 1),
-                        Number("colorMaxS", "S 最大", 255, 0, 255, 1),
-                        Number("colorMinV", "V 最小", 50, 0, 255, 1),
-                        Number("colorMaxV", "V 最大", 255, 0, 255, 1)
-                    }
-                },
-                new OptionGroup
-                {
                     Id = "face", Label = "人脸检测",
                     Controls = new List<OptionControl>
                     {

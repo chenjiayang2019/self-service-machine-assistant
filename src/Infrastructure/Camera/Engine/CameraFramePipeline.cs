@@ -37,7 +37,6 @@ namespace ThisDLL.Infrastructure.Camera.Engine
                 ApplyGeometricTransforms(context, options);
                 ApplyColorTransforms(context, options);
                 ApplyFilters(context, options);
-                ApplyEffects(context, options);
 
                 detectionEngine.RunDetections(context, options, detectionResult, deviceId);
                 DrawOverlays(context.OutputFrame, options, fps, logger);
@@ -165,24 +164,6 @@ namespace ThisDLL.Infrastructure.Camera.Engine
                     options.BilateralSigmaColor, options.BilateralSigmaSpace);
                 SwapBuffers(context);
             }
-        }
-
-        #endregion
-
-        #region Color Filter
-
-        private static void ApplyEffects(FrameProcessingContext context, StreamOptions options)
-        {
-            if (!options.ColorFilter) return;
-
-            Cv2.CvtColor(context.OutputFrame, context.TempBuffer, ColorConversionCodes.BGR2HSV);
-            using var mask = new Mat();
-            Cv2.InRange(context.TempBuffer,
-                new Scalar(options.ColorMinH, options.ColorMinS, options.ColorMinV),
-                new Scalar(options.ColorMaxH, options.ColorMaxS, options.ColorMaxV),
-                mask);
-            Cv2.BitwiseAnd(context.OutputFrame, context.OutputFrame, context.TempBuffer, mask);
-            SwapBuffers(context);
         }
 
         #endregion

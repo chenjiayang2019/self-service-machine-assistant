@@ -38,15 +38,6 @@ namespace ThisDLL.Infrastructure.Handlers
         public int BilateralSigmaColor { get; set; } = 75;
         public int BilateralSigmaSpace { get; set; } = 75;
 
-        // ---------- 颜色过滤 ----------
-        public bool ColorFilter { get; set; }
-        public int ColorMinH { get; set; } = 0;
-        public int ColorMaxH { get; set; } = 180;
-        public int ColorMinS { get; set; } = 50;
-        public int ColorMaxS { get; set; } = 255;
-        public int ColorMinV { get; set; } = 50;
-        public int ColorMaxV { get; set; } = 255;
-
         // ---------- 检测 ----------
         public bool FaceDetection { get; set; }
         public bool MotionDetection { get; set; }
