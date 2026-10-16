@@ -1,0 +1,10 @@
+{
+  "id": "uvc.winrt",
+  "name": "Windows IR 摄像头 (WinRT MediaCapture)",
+  "contractVersion": "1.0",
+  "assembly": "WinRtIrProvider.dll",
+  "type": "ThisDLL.Camera.Plugins.WinRt.WinRtIrProvider",
+  "matchHardwareIds": [],
+  "priority": 110,
+  "enabled": true
+}

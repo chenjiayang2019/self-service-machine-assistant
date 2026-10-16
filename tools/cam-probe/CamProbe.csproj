@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    uvc.winrt 红外链路诊断探针（独立工具，不参与主程序构建/发布）。
+    用途：不启动 GUI 主程序的前提下，用与主程序一致的 ALC 隔离规则加载插件，
+          跑 Enumerate → Open → ReadFrame，验证 WinRT MediaCapture 能否真的取到 IR 帧。
+    用法：dotnet run 并指定本工程，可选参数传插件目录（默认 plugins/cameras/uvc.winrt）。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- 必须与 uvc.winrt 插件同一 TFM：WinRT 投影要来自同一个 Windows SDK 目标包 -->
+    <TargetFramework>net6.0-windows10.0.26100.0</TargetFramework>
+    <AssemblyName>CamProbe</AssemblyName>
+    <RootNamespace>CamProbe</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <NoWarn>NU1701;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 与插件同版本，保证 OpenCvSharp 的 Mat 类型跨上下文一致 -->
+    <PackageReference Include="OpenCvSharp4" Version="4.9.0.20240103" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.9.0.20240103" />
+    <!-- uvc.dshow 插件的 WMI 回退路径依赖；主程序侧同样引用（ThisDLL.csproj），此处对齐 -->
+    <PackageReference Include="System.Management" Version="6.0.0" />
+    <!-- 契约程序集：探测上下文把它委托给默认上下文，与主程序行为一致 -->
+    <ProjectReference Include="..\..\plugins\cameras\_contracts\ThisDLL.Camera.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

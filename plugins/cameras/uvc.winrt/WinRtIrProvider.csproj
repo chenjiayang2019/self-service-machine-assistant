@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 必须钉死到本机已安装的 Windows SDK 目标包版本（仅 10.0.26100.0 已装）。
+         裸 net6.0-windows 会解析到默认 10.0.19041.0 包，本机没装 → Windows.* 投影找不到 → CS0246。
+         钉到 10.0.26100.0 后投影直接取自本机 Windows SDK（离线可编译，无需联网 restore）。 -->
+    <TargetFramework>net6.0-windows10.0.26100.0</TargetFramework>
+    <AssemblyName>WinRtIrProvider</AssemblyName>
+    <RootNamespace>ThisDLL.Camera.Plugins.WinRt</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>NU1701;CA1416</NoWarn>
+    <!-- 直接输出到插件部署目录（manifest.json 同级），构建即部署 -->
+    <OutputPath>..\..\..\plugins\cameras\uvc.winrt\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 仅取帧后转 Mat 用 OpenCvSharp；WinRT 投影由 net6.0-windows 框架自带，无需额外 NuGet 包（离线友好） -->
+    <PackageReference Include="OpenCvSharp4" Version="4.9.0.20240103" />
+    <ProjectReference Include="..\_contracts\ThisDLL.Camera.Abstractions.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>
