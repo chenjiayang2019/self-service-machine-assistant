@@ -26,6 +26,7 @@ namespace ThisDLL.Camera.Plugins.UvcDshow
         private readonly Mat _frame = new();
         private bool _opened;
         private string _openPhysicalId;
+        private CameraCapabilities _capabilities;
 
         public string ProviderId => "uvc.dshow";
 
@@ -35,12 +36,158 @@ namespace ThisDLL.Camera.Plugins.UvcDshow
 
         public CameraCapabilities GetCapabilities()
         {
-            return new CameraCapabilities
+            try
+            {
+                if (_capabilities != null) return _capabilities;
+                _capabilities = QueryRealCapabilities();
+                return _capabilities;
+            }
+            catch (Exception ex)
+            {
+                Diag($"GetCapabilities 异常：{ex.GetType().Name}: {ex.Message}");
+                return FallbackCapabilities();
+            }
+        }
+
+        /// <summary>探针兜底能力（设备查询失败时使用），保持与旧默认值一致。</summary>
+        private static CameraCapabilities FallbackCapabilities() =>
+            new CameraCapabilities
             {
                 Resolutions = new[] { "640x480", "1280x720", "1920x1080" },
                 FpsOptions = new[] { 30, 25, 15 },
                 SupportsEnumeration = true
             };
+
+        /// <summary>待探测的候选分辨率（设置后读回实际接受值，自然收敛到设备真实支持项）。</summary>
+        private static readonly (int W, int H)[] CandidateResolutions =
+        {
+            (320, 240), (640, 360), (640, 480), (800, 600), (1024, 768),
+            (1280, 720), (1280, 960), (1600, 1200), (1920, 1080),
+            (2560, 1440), (3840, 2160)
+        };
+
+        /// <summary>
+        /// 真实采集 UVC 设备支持的分辨率/帧率：按枚举到的设备索引，逐个用 OpenCvSharp VideoCapture
+        /// 打开（DSHOW→MSMF 兜底），设置候选分辨率并读回实际接受值，读取相机原生帧率，取并集。
+        /// 结果与设备绑定并缓存到实例（AcquireProbe 复用同一实例）；任何失败（设备被占/无设备/异常）
+        /// 均回退默认值，绝不向主机抛出。规避 COM IAMStreamConfig 直查（本机 DShow 枚举被拦截）。
+        /// </summary>
+        private CameraCapabilities QueryRealCapabilities()
+        {
+            try
+            {
+                var indices = ResolveProbeIndices();
+                var resSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var fpsSet = new HashSet<int>();
+
+                foreach (var index in indices)
+                {
+                    ProbeDeviceCapabilities(index, resSet, fpsSet);
+                }
+
+                if (resSet.Count == 0 && fpsSet.Count == 0)
+                {
+                    return FallbackCapabilities();
+                }
+
+                return new CameraCapabilities
+                {
+                    Resolutions = resSet.OrderBy(ParseResolution).ToArray(),
+                    FpsOptions = fpsSet.OrderBy(x => x).ToArray(),
+                    SupportsEnumeration = true
+                };
+            }
+            catch (Exception ex)
+            {
+                Diag($"GetCapabilities 查询失败：{ex.GetType().Name}: {ex.Message}");
+                return FallbackCapabilities();
+            }
+        }
+
+        /// <summary>确定要探测的设备索引：优先用枚举真实索引，DSHOW 不可用则 WMI 兜底索引，再不行直接探测 0..8。</summary>
+        private List<int> ResolveProbeIndices()
+        {
+            var indices = new List<int>();
+            try { foreach (var d in DshowVideoInputEnumerator.Enumerate()) indices.Add(d.Index); }
+            catch { }
+
+            if (indices.Count == 0)
+            {
+                try
+                {
+                    foreach (var d in EnumerateViaWmi())
+                    {
+                        if (int.TryParse(d.PhysicalId, out var i)) indices.Add(i);
+                    }
+                }
+                catch { }
+            }
+
+            if (indices.Count == 0)
+            {
+                for (var i = 0; i <= 8; i++) indices.Add(i);
+            }
+            return indices;
+        }
+
+        /// <summary>打开单个索引（DSHOW→MSMF），探测其真实支持的分辨率与帧率，写入并集集合。</summary>
+        private void ProbeDeviceCapabilities(int index, HashSet<string> resSet, HashSet<int> fpsSet)
+        {
+            VideoCapture capture = null;
+            try
+            {
+                capture = OpenWithBackend(index, VideoCaptureAPIs.DSHOW)
+                       ?? OpenWithBackend(index, VideoCaptureAPIs.MSMF);
+                if (capture == null) return;
+
+                // 帧率：读取相机原生帧率（多数 UVC 设备会回报真实值），失败不影响分辨率探测
+                try
+                {
+                    var fps = (int)Math.Round(capture.Get(VideoCaptureProperties.Fps));
+                    if (fps > 0) fpsSet.Add(fps);
+                }
+                catch { }
+
+                // 分辨率：逐候选设置并读回实际接受值（设备不支持时会吸附到原生分辨率，自然收敛到真实支持项）
+                using var test = new Mat();
+                foreach (var (w, h) in CandidateResolutions)
+                {
+                    try
+                    {
+                        capture.Set(VideoCaptureProperties.FrameWidth, w);
+                        capture.Set(VideoCaptureProperties.FrameHeight, h);
+                        capture.Read(test); // 强制提交分辨率设置
+                        var aw = (int)Math.Round(capture.Get(VideoCaptureProperties.FrameWidth));
+                        var ah = (int)Math.Round(capture.Get(VideoCaptureProperties.FrameHeight));
+                        if (aw > 0 && ah > 0)
+                        {
+                            resSet.Add($"{aw}x{ah}");
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch
+            {
+                // 单设备探测失败不影响其它设备
+            }
+            finally
+            {
+                try { capture?.Release(); } catch { }
+                try { capture?.Dispose(); } catch { }
+            }
+        }
+
+        private static (int Width, int Height) ParseResolution(string resolution)
+        {
+            var parts = resolution.Split('x');
+            if (parts.Length == 2 &&
+                int.TryParse(parts[0], out var w) &&
+                int.TryParse(parts[1], out var h))
+            {
+                return (w, h);
+            }
+            return (0, 0);
         }
 
         public IReadOnlyList<CameraDeviceDescriptor> Enumerate()

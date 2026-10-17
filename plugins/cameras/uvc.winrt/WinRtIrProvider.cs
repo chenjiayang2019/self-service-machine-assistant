@@ -12,6 +12,7 @@ using Windows.Devices.Enumeration;
 using Windows.Graphics.Imaging;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
+using Windows.Media.Devices;
 using Windows.Media.MediaProperties;
 using Windows.Storage.Streams;
 using Windows.System;
@@ -42,17 +43,142 @@ namespace ThisDLL.Camera.Plugins.WinRt
         private Mat _latest;
         private readonly object _lock = new();
         private bool _opened;
+        private CameraCapabilities _capabilities;
         private int _frameArrivedCount;
         private DateTime _lastFrameDiag = DateTime.MinValue;
 
         public CameraCapabilities GetCapabilities()
         {
-            return new CameraCapabilities
+            try
+            {
+                if (_capabilities != null) return _capabilities;
+                _capabilities = QueryRealCapabilities();
+                return _capabilities;
+            }
+            catch (Exception ex)
+            {
+                Diag($"GetCapabilities 异常：{ex.GetType().Name}: {ex.Message}");
+                return FallbackCapabilities();
+            }
+        }
+
+        /// <summary>探针兜底能力（设备查询失败时使用），保持与旧默认值一致。</summary>
+        private static CameraCapabilities FallbackCapabilities() =>
+            new CameraCapabilities
             {
                 Resolutions = new[] { "640x480", "1280x720" },
                 FpsOptions = new[] { 30, 15 },
                 SupportsEnumeration = true
             };
+
+        /// <summary>
+        /// 真实采集 IR 设备支持的分辨率/帧率：临时初始化一个 SharedReadOnly 的 MediaCapture，
+        /// 经 GetAvailableMediaStreamPropertiesAsync 枚举 VideoRecord 媒体属性，解析宽高与帧率。
+        /// 结果与设备绑定并缓存到实例（AcquireProbe 复用同一实例）；任何失败（设备被占/无 IR 帧源/超时）
+        /// 均回退默认值，绝不向主机抛出。
+        /// </summary>
+        private CameraCapabilities QueryRealCapabilities()
+        {
+            DispatcherQueueController dqc = null;
+            try
+            {
+                var tcs = new TaskCompletionSource<CameraCapabilities>();
+                dqc = DispatcherQueueController.CreateOnDedicatedThread();
+                dqc.DispatcherQueue.TryEnqueue(async () =>
+                {
+                    MediaCapture capture = null;
+                    try
+                    {
+                        var devices = DeviceInformation.FindAllAsync(SensorCameraAqs).AsTask().GetAwaiter().GetResult();
+                        if (devices.Count == 0)
+                        {
+                            tcs.TrySetResult(FallbackCapabilities());
+                            return;
+                        }
+
+                        capture = new MediaCapture();
+                        var settings = new MediaCaptureInitializationSettings
+                        {
+                            VideoDeviceId = devices[0].Id,
+                            MemoryPreference = MediaCaptureMemoryPreference.Cpu,
+                            StreamingCaptureMode = StreamingCaptureMode.Video,
+                            SharingMode = MediaCaptureSharingMode.SharedReadOnly
+                        };
+                        await capture.InitializeAsync(settings);
+
+                        // 注意：本机 C#/WinRT 投影把 WinRT 的 GetAvailableMediaStreamPropertiesAsync
+                        // 投影为同步方法 GetAvailableMediaStreamProperties（返回 IReadOnlyList，无需 await）。
+                        var props = capture.VideoDeviceController.GetAvailableMediaStreamProperties(MediaStreamType.VideoRecord);
+                        var resSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        var fpsSet = new HashSet<int>();
+                        foreach (var prop in props)
+                        {
+                            if (prop is VideoEncodingProperties vp)
+                            {
+                                if (vp.Width > 0 && vp.Height > 0)
+                                {
+                                    resSet.Add($"{(int)vp.Width}x{(int)vp.Height}");
+                                }
+                                if (vp.FrameRate != null && vp.FrameRate.Denominator > 0)
+                                {
+                                    var fps = (int)Math.Round((double)vp.FrameRate.Numerator / vp.FrameRate.Denominator);
+                                    if (fps > 0) fpsSet.Add(fps);
+                                }
+                            }
+                        }
+
+                        if (resSet.Count == 0 && fpsSet.Count == 0)
+                        {
+                            tcs.TrySetResult(FallbackCapabilities());
+                            return;
+                        }
+
+                        tcs.TrySetResult(new CameraCapabilities
+                        {
+                            Resolutions = resSet.OrderBy(ParseResolution).ToArray(),
+                            FpsOptions = fpsSet.OrderBy(x => x).ToArray(),
+                            SupportsEnumeration = true
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        Diag($"GetCapabilities 查询失败：{ex.GetType().Name}: {ex.Message}");
+                        tcs.TrySetResult(FallbackCapabilities());
+                    }
+                    finally
+                    {
+                        try { capture?.Dispose(); } catch { }
+                    }
+                });
+
+                if (tcs.Task.Wait(TimeSpan.FromSeconds(15)))
+                {
+                    return tcs.Task.Result ?? FallbackCapabilities();
+                }
+                Diag("GetCapabilities 查询超时");
+                return FallbackCapabilities();
+            }
+            catch (Exception ex)
+            {
+                Diag($"GetCapabilities 调度失败：{ex.GetType().Name}: {ex.Message}");
+                return FallbackCapabilities();
+            }
+            finally
+            {
+                try { dqc?.ShutdownQueueAsync().AsTask().GetAwaiter().GetResult(); } catch { }
+            }
+        }
+
+        private static (int Width, int Height) ParseResolution(string resolution)
+        {
+            var parts = resolution.Split('x');
+            if (parts.Length == 2 &&
+                int.TryParse(parts[0], out var w) &&
+                int.TryParse(parts[1], out var h))
+            {
+                return (w, h);
+            }
+            return (0, 0);
         }
 
         /// <summary>
