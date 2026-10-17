@@ -1,7 +1,8 @@
 <script setup lang="ts">
+definePageMeta({ keepalive: true , help: '在不影响自助机使用的前提下（终端空闲时执行），差分更新前端静态内容、下发前端配置、控制前端服务。'})
 import { fmtTime } from '~/composables/useFormat'
 
-useHead({ title: 'nginx 管理 - 自助机后台管理系统' })
+useHead({ title: '前端管理 - 自助机后台管理系统' })
 
 const { $api } = useNuxtApp()
 const { toast, notify } = useToast()
@@ -178,7 +179,7 @@ async function publishConfig() {
 
 // ---------- nginx 控制命令 ----------
 const cmdBusy = ref('')
-const cmdLabels: Record<string, string> = { reload: '热加载配置', restart: '重启 nginx', start: '启动 nginx', stop: '停止 nginx' }
+const cmdLabels: Record<string, string> = { reload: '热加载配置', restart: '重启前端服务', start: '启动前端服务', stop: '停止前端服务' }
 async function runCommand(action: string) {
   // stop/restart 会影响服务可用性，二次确认
   if ((action === 'stop' || action === 'restart')
@@ -277,15 +278,14 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
 
 <template>
   <div>
-    <p class="page-sub">在不影响自助机使用的前提下（终端空闲时执行），差分更新前端静态内容、下发 nginx 配置、控制 nginx 进程。</p>
 
     <div class="card">
-      <h2>各终端 nginx 状态</h2>
-      <p class="muted" style="margin-top: -6px">仅当终端开启了 nginx 运行插件（Settings.Nginx.Enabled）时，任务才会被执行。</p>
+      <h2>各终端前端服务状态</h2>
+      <p class="muted" style="margin-top: -6px">仅当终端开启了「前端服务」运行插件（远程配置项 <span class="mono">plugin.nginx.enabled</span>）时，任务才会被执行。</p>
       <div v-if="devices.length" class="table-wrap">
         <table class="table">
           <thead>
-            <tr><th>设备</th><th>分组</th><th>nginx</th><th>端口</th><th>站点目录</th><th>最近上报</th></tr>
+            <tr><th>设备</th><th>分组</th><th>前端服务</th><th>端口</th><th>站点目录</th><th>最近上报</th></tr>
           </thead>
           <tbody>
             <tr v-for="d in devices" :key="d.deviceId">
@@ -299,19 +299,19 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
           </tbody>
         </table>
       </div>
-      <div v-else class="empty">暂无终端上报 nginx 状态</div>
+      <div v-else class="empty">暂无终端上报前端服务状态</div>
     </div>
 
     <div class="card">
       <h2>操作</h2>
       <div class="actions">
         <button class="btn" @click="openWebModal">发布 web 升级包</button>
-        <button class="btn" @click="openConfigModal">配置文件更新 nginx</button>
+        <button class="btn" @click="openConfigModal">更新前端配置</button>
         <span class="sep" />
         <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('reload')">热加载配置</button>
-        <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('restart')">重启 nginx</button>
-        <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('start')">启动 nginx</button>
-        <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('stop')">停止 nginx</button>
+        <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('restart')">重启前端服务</button>
+        <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('start')">启动前端服务</button>
+        <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('stop')">停止前端服务</button>
         <button class="btn ghost" @click="refreshStatus(); refreshTasks()">刷新</button>
       </div>
     </div>
@@ -361,7 +361,7 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
           </tbody>
         </table>
       </div>
-      <div v-else class="empty">暂无 nginx 任务</div>
+      <div v-else class="empty">暂无前端任务</div>
       <AppPagination
         v-if="filteredTasks.length"
         :page="taskPage"
@@ -436,7 +436,7 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
       </template>
     </AppModal>
 
-    <AppModal :open="cfg.open" title="配置文件更新 nginx" width="900px" @close="cfg.open = false">
+    <AppModal :open="cfg.open" title="更新前端配置" width="900px" @close="cfg.open = false">
       <div class="actions" style="justify-content: space-between">
         <div class="actions">
           <span class="badge info">基线来源：{{ cfg.source === 'published' ? '最近下发' : cfg.source === 'device' ? '设备上报' : '内置模板' }}</span>
@@ -454,8 +454,8 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
       <textarea v-model="cfg.configText" class="conf-editor" spellcheck="false" :disabled="cfg.loading" />
 
       <p class="muted">
-        终端会以 <span class="mono">nginx -t</span> 校验配置：通过则热加载（不中断连接）；失败则保留旧配置并上报错误。
-        请确保 <span class="mono">root</span> 指向 nginx 站点目录（通常为 <span class="mono">wwwroot</span>），否则更新后页面会 404。
+        终端会先校验配置：通过则热加载（不中断连接）；失败则保留旧配置并上报错误。
+        请确保 <span class="mono">root</span> 指向前端站点目录（通常为 <span class="mono">wwwroot</span>），否则更新后页面会 404。
       </p>
 
       <div v-if="cfg.warnings.length" class="warn-box">

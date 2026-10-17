@@ -74,6 +74,66 @@ namespace ThisDLL.Plugin.Abstractions
     }
 
     /// <summary>
+    /// 插件侧终端认证：给控制中心（/api/terminal/*）的请求自动附加 X-Terminal-Key。
+    /// 密钥直接读**主程序目录**的 settings.xml（插件运行在宿主进程内，AppContext.BaseDirectory 即主程序目录），
+    /// 因此无需扩展 IPluginContext 契约、也无需逐台手工配置；留空则不发头（后台软模式放行、硬模式 401）。
+    /// 用法：把插件里的 `new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })`
+    /// 换成 `new System.Net.Http.HttpClient(PluginTerminalAuth.CreateHandler())` 即可。
+    /// </summary>
+    public static class PluginTerminalAuth
+    {
+        private static string _key;
+        private static DateTime _readAt = DateTime.MinValue;
+
+        private static string Key()
+        {
+            // 缓存 60 秒：避免每个请求都读盘，改 settings.xml 后最迟 1 分钟生效
+            if (_key != null && (DateTime.UtcNow - _readAt).TotalSeconds < 60) return _key;
+            _readAt = DateTime.UtcNow;
+            _key = "";
+            try
+            {
+                var path = System.IO.Path.Combine(AppContext.BaseDirectory, "settings.xml");
+                if (System.IO.File.Exists(path))
+                {
+                    var text = System.IO.File.ReadAllText(path);
+                    var m = System.Text.RegularExpressions.Regex.Match(text, @"<TerminalApiKey>([^<]*)</TerminalApiKey>");
+                    if (m.Success) _key = m.Groups[1].Value.Trim();
+                }
+            }
+            catch { }
+            return _key;
+        }
+
+        /// <summary>附加密钥头（为空则不动；异常吞掉，认证头不得影响插件业务）</summary>
+        public static void Apply(System.Net.Http.HttpRequestMessage request)
+        {
+            if (request == null) return;
+            try
+            {
+                var key = Key();
+                if (key.Length == 0) return;
+                request.Headers.TryAddWithoutValidation("X-Terminal-Key", key);
+            }
+            catch { }
+        }
+
+        /// <summary>构造自动附加密钥头的 HttpClient 处理器（仍禁用系统代理）</summary>
+        public static System.Net.Http.HttpMessageHandler CreateHandler() =>
+            new Handler { InnerHandler = new System.Net.Http.HttpClientHandler { UseProxy = false } };
+
+        private sealed class Handler : System.Net.Http.DelegatingHandler
+        {
+            protected override System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(
+                System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+            {
+                Apply(request);
+                return base.SendAsync(request, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
     /// 插件状态采集 SPI：插件以统一结构向宿主上报自身运行状态，
     /// 由宿主适配为主程序上报协议（ReportModuleStatus）后随状态上报周期发送。
     /// </summary>

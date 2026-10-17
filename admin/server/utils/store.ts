@@ -1228,6 +1228,39 @@ export function setConfig(scope: TerminalConfigScope, deviceId: string, key: str
   return bumpConfigVersion()
 }
 
+/**
+ * 批量写入配置项（供「总的下发」使用）：一个事务内完成全部 upsert，最后只自增一次版本号，
+ * 避免逐条写入时终端拉取到中间版本。entries 需已通过 configSchema.validateValue 校验。
+ */
+export function setConfigBatch(scope: TerminalConfigScope, deviceId: string, entries: Record<string, any>): number {
+  const keys = Object.keys(entries ?? {})
+  if (keys.length === 0) return getConfigVersion()
+
+  const now = new Date().toISOString()
+  const globalStmt = db.prepare(`
+    INSERT INTO config_settings (key, value, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  `)
+  const deviceStmt = db.prepare(`
+    INSERT INTO device_config_settings (device_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(device_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  `)
+
+  db.exec('BEGIN')
+  try {
+    for (const key of keys) {
+      const value = JSON.stringify(entries[key])
+      if (scope === 'device') deviceStmt.run(deviceId, key, value, now)
+      else globalStmt.run(key, value, now)
+    }
+    db.exec('COMMIT')
+  } catch (err) {
+    try { db.exec('ROLLBACK') } catch { /* 回滚失败不掩盖原始错误 */ }
+    throw err
+  }
+  return bumpConfigVersion()
+}
+
 /** 删除一条配置项（删除后终端回落为本地配置或更外层的值），返回新的配置版本号 */
 export function deleteConfig(scope: TerminalConfigScope, deviceId: string, key: string): number {
   if (scope === 'device') {
@@ -1236,4 +1269,214 @@ export function deleteConfig(scope: TerminalConfigScope, deviceId: string, key: 
     db.prepare('DELETE FROM config_settings WHERE key = ?').run(key)
   }
   return bumpConfigVersion()
+}
+
+// ---------- 后台操作日志（审计） ----------
+
+// 建表内联在此处（仅新增表、不动既有 schema 块；CREATE IF NOT EXISTS 幂等，HMR/重启安全）
+db.exec(`
+  CREATE TABLE IF NOT EXISTS admin_op_logs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          TEXT NOT NULL,
+    method      TEXT NOT NULL DEFAULT '',
+    path        TEXT NOT NULL DEFAULT '',
+    action      TEXT NOT NULL DEFAULT '',
+    target      TEXT NOT NULL DEFAULT '',
+    summary     TEXT NOT NULL DEFAULT '',
+    ok          INTEGER NOT NULL DEFAULT 1,
+    status_code INTEGER NOT NULL DEFAULT 0,
+    ip          TEXT NOT NULL DEFAULT '',
+    duration_ms INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS idx_oplogs_id ON admin_op_logs(id DESC);
+`)
+
+export interface AdminOpLogEntry {
+  method: string
+  path: string
+  action: string
+  target?: string
+  summary?: string
+  ok: boolean
+  statusCode: number
+  ip?: string
+  durationMs?: number
+}
+
+/** 追加一条后台操作日志；写入失败静默吞掉，**审计绝不能影响业务** */
+export function recordAdminOperation(entry: AdminOpLogEntry): void {
+  try {
+    db.prepare(`
+      INSERT INTO admin_op_logs (ts, method, path, action, target, summary, ok, status_code, ip, duration_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      new Date().toISOString(),
+      String(entry.method ?? ''),
+      String(entry.path ?? ''),
+      String(entry.action ?? ''),
+      String(entry.target ?? ''),
+      String(entry.summary ?? ''),
+      entry.ok ? 1 : 0,
+      Number(entry.statusCode ?? 0),
+      String(entry.ip ?? ''),
+      Number(entry.durationMs ?? 0)
+    )
+  } catch {
+    // 忽略：审计写入失败不得影响业务
+  }
+}
+
+/** 操作日志分页查询（时间倒序）；keyword 模糊匹配 action/target/path/summary/ip */
+export function listAdminOperationLogs(opts: {
+  page?: number
+  pageSize?: number
+  action?: string
+  ok?: string
+  keyword?: string
+}) {
+  const page = Math.max(1, Number(opts.page ?? 1) || 1)
+  const pageSize = Math.min(200, Math.max(1, Number(opts.pageSize ?? 20) || 20))
+
+  const where: string[] = []
+  const params: any[] = []
+  if (opts.action) {
+    where.push('action = ?')
+    params.push(String(opts.action))
+  }
+  if (opts.ok === 'true' || opts.ok === 'false') {
+    where.push('ok = ?')
+    params.push(opts.ok === 'true' ? 1 : 0)
+  }
+  const kw = String(opts.keyword ?? '').trim()
+  if (kw) {
+    where.push('(action LIKE ? OR target LIKE ? OR path LIKE ? OR summary LIKE ? OR ip LIKE ?)')
+    const like = `%${kw}%`
+    params.push(like, like, like, like, like)
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+
+  const total = Number((db.prepare(`SELECT COUNT(*) AS c FROM admin_op_logs ${whereSql}`).get(...params) as any)?.c ?? 0)
+  const rows = db.prepare(
+    `SELECT * FROM admin_op_logs ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`
+  ).all(...params, pageSize, (page - 1) * pageSize) as any[]
+
+  return {
+    total,
+    page,
+    pageSize,
+    items: rows.map(r => ({
+      id: r.id,
+      ts: r.ts,
+      method: r.method,
+      path: r.path,
+      action: r.action,
+      target: r.target,
+      summary: r.summary,
+      ok: !!r.ok,
+      statusCode: r.status_code,
+      ip: r.ip,
+      durationMs: r.duration_ms
+    }))
+  }
+}
+
+/** 清理操作日志：beforeDays<=0 清空全部，否则删除该天数之前的记录；返回删除条数 */
+export function clearAdminOperationLogs(beforeDays: number): number {
+  const days = Number(beforeDays) || 0
+  const res = days > 0
+    ? db.prepare('DELETE FROM admin_op_logs WHERE ts < ?').run(new Date(Date.now() - days * 86400000).toISOString())
+    : db.prepare('DELETE FROM admin_op_logs').run()
+  return Number((res as any)?.changes ?? 0)
+}
+
+/** 出现过的动作类型（供筛选下拉） */
+export function listAdminOperationActions(): string[] {
+  const rows = db.prepare("SELECT DISTINCT action FROM admin_op_logs WHERE action <> '' ORDER BY action").all() as any[]
+  return rows.map(r => String(r.action))
+}
+
+// ---------- 运行日志采集（任务下发 + 终端上传） ----------
+// 类型白名单由终端侧 LogCatalog 定义并随清单回传（含中文名），后台不重复维护类型表
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS log_tasks (
+    id         TEXT PRIMARY KEY,
+    device_id  TEXT NOT NULL,
+    kind       TEXT NOT NULL,                       -- inventory（列清单） | file（取文件）
+    type       TEXT,
+    file_name  TEXT,
+    status     TEXT NOT NULL DEFAULT 'pending',     -- pending | dispatched | done | failed
+    payload    TEXT,
+    message    TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_log_tasks_dev ON log_tasks(device_id, status, id DESC);
+`)
+
+function newLogTaskId(): string {
+  return 'LG' + Date.now().toString().slice(-9) + Math.floor(Math.random() * 100).toString().padStart(2, '0')
+}
+
+/** 创建日志采集任务（后台 → 终端）；kind=file 时必须给出 type+fileName */
+export function createLogTask(deviceId: string, kind: string, type: string | null, fileName: string | null): string {
+  const id = newLogTaskId()
+  db.prepare(`
+    INSERT INTO log_tasks (id, device_id, kind, type, file_name, status, created_at)
+    VALUES (?, ?, ?, ?, ?, 'pending', ?)
+  `).run(id, deviceId, kind, type, fileName, new Date().toISOString())
+  return id
+}
+
+/**
+ * 终端拉取待办任务并**原子置为 dispatched**（避免每 20s 轮询重复投递同一任务）。
+ * 只返回该设备自己的任务；limit 控制单次批量。
+ */
+export function takeDispatchedLogTasks(deviceId: string, limit = 5) {
+  const rows = db.prepare(
+    // 字段名与终端侧契约一致：终端读的是 file（不是 fileName）
+    `SELECT id, kind, type, file_name AS file FROM log_tasks
+     WHERE device_id = ? AND status = 'pending' ORDER BY created_at ASC LIMIT ?`
+  ).all(deviceId, limit) as any[]
+  if (rows.length === 0) return []
+
+  const now = new Date().toISOString()
+  const upd = db.prepare(`UPDATE log_tasks SET status = 'dispatched', updated_at = ? WHERE id = ? AND status = 'pending'`)
+  for (const r of rows) upd.run(now, r.id)
+  return rows
+}
+
+/** 终端回传结果：**只允许该任务归属的设备写入**（device_id 必须匹配） */
+export function completeLogTask(id: string, deviceId: string, ok: boolean, payload: string, message: string): boolean {
+  const res = db.prepare(`
+    UPDATE log_tasks SET status = ?, payload = ?, message = ?, updated_at = ?
+    WHERE id = ? AND device_id = ?
+  `).run(ok ? 'done' : 'failed', payload ?? '', String(message ?? '').slice(0, 2000), new Date().toISOString(), id, deviceId)
+  return Number((res as any)?.changes ?? 0) > 0
+}
+
+/** 查询任务（供后台页面轮询结果） */
+export function getLogTask(id: string) {
+  const r = db.prepare(`SELECT * FROM log_tasks WHERE id = ?`).get(id) as any
+  if (!r) return null
+  return {
+    id: r.id,
+    deviceId: r.device_id,
+    kind: r.kind,
+    type: r.type,
+    fileName: r.file_name,
+    status: r.status,
+    payload: r.payload,
+    message: r.message,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at
+  }
+}
+
+/** 清理旧的日志采集任务（默认保留最近 200 条） */
+export function trimLogTasks(keep = 200): number {
+  const res = db.prepare(
+    `DELETE FROM log_tasks WHERE id NOT IN (SELECT id FROM log_tasks ORDER BY id DESC LIMIT ?)`
+  ).run(keep)
+  return Number((res as any)?.changes ?? 0)
 }

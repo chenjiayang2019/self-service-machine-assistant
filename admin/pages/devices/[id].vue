@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ keepalive: true , help: '<span class="mono">{{ deviceId }}</span><NuxtLink to="/devices" style="margin-left: 12px; color: var(--primary)">← 返回台账</NuxtLink>'})
 import { deviceLabel, fmtAgo, fmtTime, statusText } from '~/composables/useFormat'
 
 const route = useRoute()
@@ -67,10 +68,6 @@ onMounted(() => loadHistory(1))
 <template>
   <div>
     <h1 class="page-title">设备详情</h1>
-    <p class="page-sub">
-      <span class="mono">{{ deviceId }}</span>
-      <NuxtLink to="/devices" style="margin-left: 12px; color: var(--primary)">← 返回台账</NuxtLink>
-    </p>
 
     <div v-if="data?.data" class="card">
       <h2>基本信息</h2>

@@ -25,12 +25,12 @@
   <KioskAddress />
   <CameraEngine>Plugin</CameraEngine>
   <ServerConfig>
-    <IntranetUrl />
+    <IntranetUrl>http://localhost:3000</IntranetUrl>
     <ExtranetUrl />
     <Channel>auto</Channel>
   </ServerConfig>
   <Reporting>
-    <Enabled>false</Enabled>
+    <Enabled>true</Enabled>
     <IntervalSec>60</IntervalSec>
     <TimeoutMs>5000</TimeoutMs>
     <OfflineQueueMax>1000</OfflineQueueMax>
@@ -41,8 +41,6 @@
     <DownloadSpeedLimitKBps>0</DownloadSpeedLimitKBps>
   </Upgrade>
   <Security>
-    <ExitGestureCount>5</ExitGestureCount>
-    <ExitGestureWindowMs>3000</ExitGestureWindowMs>
     <AdminPasswordHash />
     <MaxPasswordAttempts>5</MaxPasswordAttempts>
     <LockoutMinutes>10</LockoutMinutes>

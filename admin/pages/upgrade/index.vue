@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ keepalive: true , help: '发布升级包（版本号 / 升级范围 / 升级时间），并跟踪各终端执行结果。'})
 import { fmtTime } from '~/composables/useFormat'
 
 useHead({ title: '程序管理 - 自助机后台管理系统' })
@@ -150,7 +151,6 @@ async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
 
 <template>
   <div>
-    <p class="page-sub">发布升级包（版本号 / 升级范围 / 升级时间），并跟踪各终端执行结果。</p>
 
     <div class="card">
       <h2>发布升级任务</h2>

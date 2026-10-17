@@ -13,7 +13,10 @@ namespace ThisDLL.Infrastructure.Reporting
     /// - 上报频率/开关读取自 Settings.Reporting（保存即热生效，无需重启）
     /// - 上报周期默认 1 分钟；单轮失败后重试 2 次，仍失败则写入本地 JSONL 离线队列，恢复后按序补传
     /// - 连接状态切换（断开/恢复）通过 ConnectionChanged 事件对外通知，供 UI 弹右下角提示
-    /// - 管理端响应 nextIntervalSec 可临时覆盖上报周期
+    /// - 管理端响应 nextIntervalSec 可临时覆盖上报周期；响应捎带的 configVersion 变更时经
+    ///   ConfigVersionChanged 通知远程配置服务立即拉取（配置生效延迟从轮询周期降到上报周期）
+    /// - 连续失败 ≥2 次后上报周期按 2 的幂退避（上限 15 分钟），避免断网期固定节拍空转
+    /// - 离线队列条数用内存计数（O(1)），队列为空时零文件 IO
     /// </summary>
     public sealed class StatusReportService : IDisposable
     {
@@ -29,7 +32,7 @@ namespace ThisDLL.Infrastructure.Reporting
 
         // 直连控制中心，禁用系统代理：经代理发出的请求是「绝对 URI」形式，部分服务端会按页面路径处理并 302，
         // 导致上报静默失败（管理端永远收不到执行结果，任务会被反复下发）。控制面流量也不应经过终端上的代理软件。
-        private static readonly HttpClient HttpClient = new(new HttpClientHandler { UseProxy = false })
+        private static readonly HttpClient HttpClient = new(TerminalAuth.CreateHandler())
         {
             Timeout = Timeout.InfiniteTimeSpan
         };
@@ -52,6 +55,9 @@ namespace ThisDLL.Infrastructure.Reporting
         private long _seq;
         private int _consecutiveFailures;
         private DateTime? _lastSuccessTime;
+        private string _lastSeenConfigVersion = "";
+        private readonly object _queueLock = new object();
+        private int _queueCount = -1;
 
         /// <summary>与控制中心的连接状态：-1=未知 0=断开 1=连接（仅在已配置上报地址时维护）</summary>
         private int _connectionState = -1;
@@ -61,6 +67,13 @@ namespace ThisDLL.Infrastructure.Reporting
         /// 仅在状态发生切换时触发一次（重连成功后才会再次提示），供 UI 弹右下角提示。
         /// </summary>
         public event Action<bool> ConnectionChanged;
+
+        /// <summary>
+        /// 上报响应捎带的配置版本号发生变化时触发（供 RemoteConfigService 立即拉取）。
+        /// 用既有上报请求当「配置变更信号」，让配置在 ~1 个上报周期内生效、无需额外轮询流量。
+        /// 首次见到版本号只记录不触发（启动时 RemoteConfigService 已自行首拉一次，避免重复）。
+        /// </summary>
+        public event Action<string> ConfigVersionChanged;
 
         public StatusReportService(Settings settings, Logger logger,
             ServerConfigService serverConfigService, IEnumerable<IHardwareStatusProvider> providers)
@@ -140,6 +153,8 @@ namespace ThisDLL.Infrastructure.Reporting
             while (!token.IsCancellationRequested)
             {
                 var intervalMs = GetIntervalSec() * 1000;
+                // 诊断：后台"设备离线"排查用——看清实际等待时长、开关状态与地址是否就绪
+                _logger.Info($"[Report] 循环 tick：intervalMs={intervalMs} enabled={_settings.Reporting?.Enabled} baseUrlSet={!string.IsNullOrEmpty(_serverConfigService.ResolveBaseUrl())}");
                 var triggered = false;
                 try
                 {
@@ -175,7 +190,17 @@ namespace ThisDLL.Infrastructure.Reporting
         private int GetIntervalSec()
         {
             var interval = _settings.Reporting?.IntervalSec ?? 60;
-            return interval < 10 ? 10 : interval;
+            if (interval < 10) interval = 10;
+
+            // 连续失败退避：至少失败 2 次后按 2 的幂拉长（上限 15 分钟），
+            // 避免断网/控制中心故障期间每台终端仍按固定节拍做「全量采集 + 重试 + 入队」。
+            var failures = Volatile.Read(ref _consecutiveFailures);
+            if (failures >= 2)
+            {
+                var factor = Math.Pow(2, Math.Min(failures - 1, 4)); // 2/4/8/16
+                interval = (int)Math.Min(interval * factor, 900);
+            }
+            return interval;
         }
 
         private async Task CollectAndSendAsync(CancellationToken token)
@@ -279,17 +304,34 @@ namespace ThisDLL.Infrastructure.Reporting
 
                 if (ok)
                 {
-                    // 管理端可下发 nextIntervalSec 覆盖周期（本周期内生效）
                     try
                     {
                         var body = await response.Content.ReadAsStringAsync(cts.Token);
                         using var doc = JsonDocument.Parse(body);
+
+                        // 管理端可下发 nextIntervalSec 覆盖周期（本周期内生效）
                         if (doc.RootElement.TryGetProperty("nextIntervalSec", out var n) && n.ValueKind == JsonValueKind.Number)
                         {
                             var next = n.GetInt32();
                             if (next >= 10 && next <= 3600)
                             {
                                 _settings.Reporting.IntervalSec = next;
+                            }
+                        }
+
+                        // 配置版本变更信号：与上次所见不同即通知（首次只记录，不触发）
+                        if (doc.RootElement.TryGetProperty("configVersion", out var cv) && cv.ValueKind != JsonValueKind.Null)
+                        {
+                            var version = cv.ValueKind == JsonValueKind.String ? cv.GetString() : cv.GetRawText();
+                            if (!string.IsNullOrEmpty(version) && version != _lastSeenConfigVersion)
+                            {
+                                var firstSeen = _lastSeenConfigVersion.Length == 0;
+                                _lastSeenConfigVersion = version;
+                                if (!firstSeen)
+                                {
+                                    try { ConfigVersionChanged?.Invoke(version); }
+                                    catch (Exception ex) { _logger.Debug($"[Report] 配置版本回调异常（已忽略）：{ex.Message}"); }
+                                }
                             }
                         }
                     }
@@ -319,6 +361,7 @@ namespace ThisDLL.Infrastructure.Reporting
             {
                 Directory.CreateDirectory(_dataDir);
                 File.AppendAllText(QueuePath, json + Environment.NewLine, Encoding.UTF8);
+                lock (_queueLock) { if (_queueCount >= 0) _queueCount++; }
                 TrimQueue();
             }
             catch (Exception ex)
@@ -327,7 +370,22 @@ namespace ThisDLL.Infrastructure.Reporting
             }
         }
 
+        /// <summary>队列条数：内存计数 O(1)（首次访问才读一次文件），避免每轮多次全量读文件</summary>
         private int CountQueue()
+        {
+            lock (_queueLock)
+            {
+                if (_queueCount < 0) _queueCount = ReadQueueCountFromFile();
+                return _queueCount;
+            }
+        }
+
+        private void SetQueueCount(int count)
+        {
+            lock (_queueLock) { _queueCount = count < 0 ? 0 : count; }
+        }
+
+        private int ReadQueueCountFromFile()
         {
             try
             {
@@ -342,12 +400,21 @@ namespace ThisDLL.Infrastructure.Reporting
         private void TrimQueue()
         {
             var max = Math.Max(_settings.Reporting?.OfflineQueueMax ?? 1000, 100);
+
+            // 未超限时不做任何文件读取（原实现每次入队都全量读文件）
+            if (CountQueue() <= max) return;
+
             var lines = File.ReadAllLines(QueuePath).Where(l => l.Trim().Length > 0).ToList();
-            if (lines.Count <= max) return;
+            if (lines.Count <= max)
+            {
+                SetQueueCount(lines.Count);
+                return;
+            }
 
             // 超限丢弃最旧
             var dropped = lines.Count - max;
             File.WriteAllLines(QueuePath, lines.Skip(dropped), Encoding.UTF8);
+            SetQueueCount(lines.Count - dropped);
             _logger.Warning($"[Report] 离线队列超限，丢弃最旧 {dropped} 条");
         }
 
@@ -355,23 +422,29 @@ namespace ThisDLL.Infrastructure.Reporting
         {
             try
             {
-                if (!File.Exists(QueuePath)) return true;
+                if (CountQueue() == 0 || !File.Exists(QueuePath)) return true;
+
                 var lines = File.ReadAllLines(QueuePath).Where(l => l.Trim().Length > 0).ToList();
-                if (lines.Count == 0) return true;
-
-                var batch = lines.Take(CatchUpBatchSize).ToList();
-                var remaining = lines.Skip(batch.Count).ToList();
-
-                foreach (var line in batch)
+                if (lines.Count == 0)
                 {
-                    if (!await PostReportAsync(baseUrl, line, token))
-                    {
-                        remaining.InsertRange(0, batch.GetRange(batch.IndexOf(line), batch.Count - batch.IndexOf(line)));
-                        break;
-                    }
+                    SetQueueCount(0);
+                    return true;
                 }
 
+                // 按序补传本批：成功多少算多少，失败即停，未发送的保持原顺序留待下轮。
+                // 原实现用 batch.IndexOf(line) 反推剩余位置（O(n)、重复行会错），且无论是否发送成功都重写整个文件。
+                var sent = 0;
+                foreach (var line in lines.Take(CatchUpBatchSize))
+                {
+                    if (!await PostReportAsync(baseUrl, line, token)) break;
+                    sent++;
+                }
+
+                if (sent == 0) return false; // 一条都没发出去：不改写文件，避免每轮无谓重写
+
+                var remaining = lines.Skip(sent).ToList();
                 File.WriteAllLines(QueuePath, remaining, Encoding.UTF8);
+                SetQueueCount(remaining.Count);
                 return remaining.Count == 0;
             }
             catch (Exception ex)

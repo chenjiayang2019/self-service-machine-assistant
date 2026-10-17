@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ keepalive: true , help: '全部注册终端及其实时状态。勾选设备后可批量分组，或直接下发升级任务与 nginx 命令（终端空闲时执行）。'})
 import { deviceLabel, fmtAgo, fmtTime } from '~/composables/useFormat'
 
 const { $api } = useNuxtApp()
@@ -159,7 +160,6 @@ async function publishUpgrade() {
 
 <template>
   <div>
-    <p class="page-sub">全部注册终端及其实时状态。勾选设备后可批量分组，或直接下发升级任务与 nginx 命令（终端空闲时执行）。</p>
 
     <div class="toolbar">
       <input v-model="keyword" placeholder="搜索 名称 / 设备 ID / 分组" />

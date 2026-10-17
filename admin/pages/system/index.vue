@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ keepalive: true , help: '在自助机空闲（无人使用）时下发系统级命令：重启自助机程序、系统重启、关机。命令执行会中断当前业务，请谨慎使用。'})
 import { fmtTime } from '~/composables/useFormat'
 
 useHead({ title: '系统管理 - 自助机后台管理系统' })
@@ -148,7 +149,6 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
 
 <template>
   <div>
-    <p class="page-sub">在自助机空闲（无人使用）时下发系统级命令：重启自助机程序、系统重启、关机。命令执行会中断当前业务，请谨慎使用。</p>
 
     <div class="card">
       <h2>各终端系统管理状态</h2>

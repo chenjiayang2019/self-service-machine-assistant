@@ -6,6 +6,7 @@ using ThisDLL.Core.Security;
 using ThisDLL.Core.Services;
 using ThisDLL.Core.Services.Upgrade;
 using ThisDLL.Infrastructure.Http;
+using ThisDLL.Infrastructure.Logs;
 using ThisDLL.Infrastructure.Plugin;
 using ThisDLL.Infrastructure.RemoteConfig;
 using ThisDLL.Infrastructure.Reporting;
@@ -38,6 +39,9 @@ namespace ThisDLL
 
             var deviceManager = new DeviceManager(logger);
             var serverConfigService = new ServerConfigService(settings, logger);
+
+            // 终端→控制中心 的统一认证头：注入密钥来源（动态读取，改 settings.xml 即生效）
+            TerminalAuth.Configure(() => settings.TerminalApiKey);
             var exitGuard = new ExitGuard(logger);
             var upgradeService = new UpgradeService(settings, logger, serverConfigService, exitGuard);
 
@@ -69,6 +73,16 @@ namespace ThisDLL
             // 远程配置：启动即向控制中心拉取一次（含升级重启后的程序版本变更），随后按周期轮询版本号
             var remoteConfigService = new RemoteConfigService(settings, logger, serverConfigService, remoteConfigStore);
 
+            // 上报响应捎带配置版本号：发现变更即唤醒远程配置立即拉取，
+            // 配置生效延迟从「配置轮询周期（默认 5min）」降到「上报周期（默认 60s）」，且不额外发请求
+            reportService.ConfigVersionChanged += _ => remoteConfigService.TriggerNow();
+
+            // 本机管理页「连接配置 → 终端配置」读取已生效的下发配置（只读快照）
+            httpServer.SetRemoteConfigService(remoteConfigService);
+
+            // 日志采集任务：轮询控制中心的日志任务（列清单 / 取文件），执行后上传结果（只读白名单日志）
+            var logTaskService = new LogTaskService(settings, logger, serverConfigService);
+
             // 右下角连接状态提示：上报服务检测到与控制中心断开/恢复时弹轻提示
             var toastNotifier = new ToastNotifier(logger);
             _ = toastNotifier.Handle; // 主线程提前创建句柄，保证后台上报线程可安全封送到 UI 线程
@@ -95,6 +109,7 @@ namespace ThisDLL
             reportService.Start();
             upgradeService.Start();
             remoteConfigService.Start();
+            logTaskService.Start();
 
             try
             {
@@ -106,6 +121,7 @@ namespace ThisDLL
                 toastNotifier.Dispose();
                 upgradeService.Dispose();
                 remoteConfigService.Dispose();
+                logTaskService.Dispose();
                 pluginHost.StopAll();
                 httpServer.Stop();
                 httpServer.Dispose();

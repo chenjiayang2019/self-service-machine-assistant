@@ -12,7 +12,8 @@ namespace ThisDLL.Core.Services
     /// <summary>状态上报配置</summary>
     public class ReportingSettings
     {
-        public bool Enabled { get; set; } = false;
+        /// <summary>是否启用状态上报（默认开启：后台设备台账的在线状态依赖它）</summary>
+        public bool Enabled { get; set; } = true;
         public int IntervalSec { get; set; } = 60;
         public int TimeoutMs { get; set; } = 5000;
         public int OfflineQueueMax { get; set; } = 1000;
@@ -32,10 +33,6 @@ namespace ThisDLL.Core.Services
     /// <summary>退出防护与管理员验证配置</summary>
     public class SecuritySettings
     {
-        /// <summary>设置页退出手势连击次数</summary>
-        public int ExitGestureCount { get; set; } = 5;
-        /// <summary>连击时间窗（毫秒）</summary>
-        public int ExitGestureWindowMs { get; set; } = 3000;
         /// <summary>管理员密码哈希（PBKDF2-SHA256），为空时使用初始密码</summary>
         public string AdminPasswordHash { get; set; } = "";
         public int MaxPasswordAttempts { get; set; } = 5;
@@ -77,12 +74,22 @@ namespace ThisDLL.Core.Services
         public int HttpPort { get; set; } = 8080;
         public bool EnableCors { get; set; } = true;
         public string ApiKey { get; set; } = "default-api-key";
+
+        /// <summary>
+        /// 控制中心终端接口共享密钥（对应后台 admin/data/terminal-key）。
+        /// 留空 = 不发送；后台未配置该密钥时不校验（向后兼容）。
+        /// </summary>
+        public string TerminalApiKey { get; set; } = "";
         public bool AutoStart { get; set; } = false;
         public bool AutoOpenBrowser { get; set; } = true;
         public int WindowWidth { get; set; } = 800;
         public int WindowHeight { get; set; } = 600;
         public int WindowX { get; set; } = 100;
         public int WindowY { get; set; } = 100;
+
+        /// <summary>首页/设置窗口的最大尺寸上限（像素）：防止辅助窗口被拖大或最大化占满整屏；任一 ≤0 表示不限制</summary>
+        public int WindowMaxWidth { get; set; } = 1920;
+        public int WindowMaxHeight { get; set; } = 1200;
         
         public List<string> DeviceTypes { get; set; } = new List<string>
         {
@@ -115,12 +122,17 @@ namespace ThisDLL.Core.Services
                     HttpPort = loadedSettings.HttpPort;
                     EnableCors = loadedSettings.EnableCors;
                     ApiKey = loadedSettings.ApiKey;
+                    // 终端→控制中心 的共享密钥：旧版 settings.xml 缺失时保留默认（空 = 不发送）
+                    TerminalApiKey = loadedSettings.TerminalApiKey ?? "";
                     AutoStart = loadedSettings.AutoStart;
                     AutoOpenBrowser = loadedSettings.AutoOpenBrowser;
                     WindowWidth = loadedSettings.WindowWidth;
                     WindowHeight = loadedSettings.WindowHeight;
                     WindowX = loadedSettings.WindowX;
                     WindowY = loadedSettings.WindowY;
+                    // 窗口最大尺寸上限：旧版 settings.xml 缺失（或为 0）时保留默认 1280×800
+                    if (loadedSettings.WindowMaxWidth > 0) WindowMaxWidth = loadedSettings.WindowMaxWidth;
+                    if (loadedSettings.WindowMaxHeight > 0) WindowMaxHeight = loadedSettings.WindowMaxHeight;
                     if (loadedSettings.DeviceTypes != null && loadedSettings.DeviceTypes.Count > 0)
                     {
                         DeviceTypes = loadedSettings.DeviceTypes.Distinct().ToList();
@@ -217,6 +229,33 @@ namespace ThisDLL.Core.Services
             }
         }
 
+        /// <summary>
+        /// 当前被控制中心接管的主程序配置项快照（键 → 生效的远端值），
+        /// 供本机管理页「连接配置 → 终端配置」展示；未被接管的键不会出现。
+        /// </summary>
+        public Dictionary<string, object> GetRemoteAppliedSnapshot()
+        {
+            lock (_remoteLock)
+            {
+                return _remoteOverrides.ToDictionary(
+                    kv => kv.Key,
+                    kv => kv.Value.Remote,
+                    StringComparer.Ordinal);
+            }
+        }
+
+        /// <summary>公开访问：读取受管键的**当前生效值**（远程优先）；不支持远程管理的键返回 false</summary>
+        public bool TryGetEffective(string key, out object value) => TryReadField(key, out value);
+
+        /// <summary>公开访问：该键的**本地基线**（未被控制中心接管时为 null），供本机管理页对照展示</summary>
+        public object GetRemoteLocalBaseline(string key)
+        {
+            lock (_remoteLock)
+            {
+                return _remoteOverrides.TryGetValue(key, out var entry) ? entry.LocalBaseline : null;
+            }
+        }
+
         /// <summary>读取受管键对应的本地字段当前值；key 不支持远程管理时返回 false</summary>
         private bool TryReadField(string key, out object value)
         {
@@ -230,8 +269,6 @@ namespace ThisDLL.Core.Services
                 case "notification.showConnectionToast": value = Notification?.ShowConnectionToast ?? true; return true;
                 case "security.maxPasswordAttempts": value = Security?.MaxPasswordAttempts ?? 5; return true;
                 case "security.lockoutMinutes": value = Security?.LockoutMinutes ?? 10; return true;
-                case "security.exitGestureCount": value = Security?.ExitGestureCount ?? 5; return true;
-                case "security.exitGestureWindowMs": value = Security?.ExitGestureWindowMs ?? 3000; return true;
                 default: value = null; return false;
             }
         }
@@ -280,16 +317,6 @@ namespace ThisDLL.Core.Services
                     if (value is not int sl) return false;
                     Security ??= new SecuritySettings();
                     Security.LockoutMinutes = sl;
-                    return true;
-                case "security.exitGestureCount":
-                    if (value is not int sg) return false;
-                    Security ??= new SecuritySettings();
-                    Security.ExitGestureCount = sg;
-                    return true;
-                case "security.exitGestureWindowMs":
-                    if (value is not int sw) return false;
-                    Security ??= new SecuritySettings();
-                    Security.ExitGestureWindowMs = sw;
                     return true;
                 default:
                     return false;

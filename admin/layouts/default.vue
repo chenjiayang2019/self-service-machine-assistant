@@ -35,7 +35,7 @@
             <rect x="3" y="14" width="18" height="6" rx="2" />
             <path d="M7 7h.01M7 17h.01" />
           </svg>
-          <span>nginx 管理</span>
+          <span>前端管理</span>
         </NuxtLink>
         <NuxtLink to="/system" class="nav-item">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -53,6 +53,20 @@
           </svg>
           <span>终端配置</span>
         </NuxtLink>
+        <NuxtLink to="/oplog" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 4h11l3 3v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
+            <path d="M8 10h8M8 14h8M8 18h5" />
+          </svg>
+          <span>操作日志</span>
+        </NuxtLink>
+        <NuxtLink to="/logs" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2" />
+            <path d="M8 9h8M8 13h8M8 17h5" />
+          </svg>
+          <span>运行日志</span>
+        </NuxtLink>
       </nav>
       <div class="sidebar-foot">控制中心 · Admin</div>
     </aside>
@@ -60,7 +74,13 @@
     <div class="main">
       <header class="topbar">
         <div class="topbar-left">
-          <h1 class="topbar-title">{{ pageTitle }}</h1>
+          <h1 class="topbar-title">
+            {{ pageTitle }}
+            <span v-if="helpText" class="title-help" tabindex="0" role="note" aria-label="页面说明">
+              ?
+              <span class="title-help-pop">{{ helpText }}</span>
+            </span>
+          </h1>
           <div class="breadcrumb">首页<span v-if="pageTitle !== '概览'"> / {{ pageTitle }}</span></div>
         </div>
         <div class="topbar-right">
@@ -68,6 +88,20 @@
           <button class="logout" @click="onLogout">退出登录</button>
         </div>
       </header>
+      <!-- 多页签：访问过的菜单保留为标签，可来回切换；配合各页 definePageMeta({keepalive:true}) 保留页面状态 -->
+      <div v-if="tabs.length" class="tabbar">
+        <button
+          v-for="t in tabs"
+          :key="t.path"
+          class="tabbar-item"
+          :class="{ active: isActiveTab(t) }"
+          @click="goTab(t)"
+        >
+          <span class="tabbar-dot" />
+          <span class="tabbar-text">{{ t.title }}</span>
+          <span v-if="tabs.length > 1" class="tabbar-close" @click.stop="closeTab(t, $event)">×</span>
+        </button>
+      </div>
       <main class="content">
         <div class="container">
           <slot />
@@ -77,6 +111,158 @@
   </div>
 </template>
 
+<style scoped>
+/* 页签条：与 topbar 同底色形成连续白色头部区，底部一条分割线与内容区分开
+   （配色全部取自 assets/css/main.css 的既有变量，与全站一致） */
+.tabbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 20px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tabbar::-webkit-scrollbar { height: 5px; }
+.tabbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+.tabbar::-webkit-scrollbar-track { background: transparent; }
+
+/* 单个页签：白底胶囊，未激活用次要文字色（而不是压透明度） */
+.tabbar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.tabbar-item:hover {
+  color: var(--primary);
+  border-color: #bfdbfe;
+  background: #f8fafc;
+}
+.tabbar-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* 激活页签：主色实底（AntD Pro tags-view 范式） */
+.tabbar-item.active {
+  color: #fff;
+  background: var(--primary);
+  border-color: var(--primary);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.28);
+}
+.tabbar-item.active:hover {
+  background: var(--primary-dark);
+  border-color: var(--primary-dark);
+  color: #fff;
+}
+
+/* 前置小圆点：激活时纯白，未激活淡灰，便于快速定位当前页 */
+.tabbar-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  flex: 0 0 auto;
+  transition: background 0.15s ease;
+}
+.tabbar-item:hover .tabbar-dot { background: var(--primary); }
+.tabbar-item.active .tabbar-dot { background: #fff; }
+
+.tabbar-text {
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 关闭按钮：圆形热区，hover 变深；在蓝色激活底上同样清晰 */
+.tabbar-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 1px;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 1;
+  color: inherit;
+  opacity: 0.55;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+.tabbar-close:hover {
+  opacity: 1;
+  background: rgba(30, 41, 59, 0.22);
+}
+
+/* 标题后的「?」：不占地方，悬浮/聚焦才展开说明 */
+.title-help {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 8px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+  vertical-align: middle;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.title-help:hover,
+.title-help:focus-visible {
+  color: var(--primary);
+  border-color: var(--primary);
+  outline: none;
+}
+.title-help-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: -8px;
+  z-index: 60;
+  width: 380px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.7;
+  text-align: left;
+  white-space: normal;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+}
+.title-help:hover .title-help-pop,
+.title-help:focus-visible .title-help-pop {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+</style>
+
 <script setup lang="ts">
 const route = useRoute()
 
@@ -84,9 +270,11 @@ const titles: Record<string, string> = {
   '/': '概览',
   '/devices': '设备台账',
   '/upgrade': '程序管理',
-  '/nginx': 'nginx 管理',
+  '/nginx': '前端管理',
   '/system': '系统管理',
-  '/config': '终端配置'
+  '/config': '终端配置',
+  '/oplog': '操作日志',
+  '/logs': '运行日志'
 }
 
 const pageTitle = computed(() => {
@@ -95,11 +283,66 @@ const pageTitle = computed(() => {
   if (path.startsWith('/devices/')) return '设备详情'
   if (path.startsWith('/devices')) return '设备台账'
   if (path.startsWith('/upgrade')) return '程序管理'
-  if (path.startsWith('/nginx')) return 'nginx 管理'
+  if (path.startsWith('/nginx')) return '前端管理'
   if (path.startsWith('/system')) return '系统管理'
   if (path.startsWith('/config')) return '终端配置'
+  if (path.startsWith('/oplog')) return '操作日志'
+  if (path.startsWith('/logs')) return '运行日志'
   return '概览'
 })
+
+// ---------- 多页签（导航 tab） ----------
+interface AdminTab { path: string, title: string }
+
+const tabs = ref<AdminTab[]>([])
+
+/** 页签稳定键：设备详情按具体 id 独立成页签，其余按一级路径聚合 */
+function tabKey(path: string): string {
+  if (path.startsWith('/devices/')) return path
+  const seg = path.split('/')[1] ?? ''
+  return seg ? `/${seg}` : '/'
+}
+
+/** 路由变化时登记/更新页签（标题取 meta.title 推导出的 pageTitle） */
+function syncTabs() {
+  if (route.path.startsWith('/login')) return
+  const key = tabKey(route.path)
+  const title = pageTitle.value
+  const exist = tabs.value.find(t => t.path === key)
+  if (exist) {
+    exist.title = title
+    return
+  }
+  tabs.value.push({ path: key, title })
+}
+
+watch(() => route.fullPath, syncTabs, { immediate: true })
+
+/** 页面标题后的「?」说明：由各页 definePageMeta({ help: '...' }) 提供，鼠标悬浮/键盘聚焦时展示 */
+const helpText = computed<string>(() => {
+  const v = (route.meta as any)?.help
+  return typeof v === 'string' ? v : ''
+})
+
+const isActiveTab = (t: AdminTab) => tabKey(route.path) === t.path
+
+function goTab(t: AdminTab) {
+  if (isActiveTab(t)) return
+  navigateTo(t.path)
+}
+
+/** 关闭页签：若关的是当前页，则切到右邻/左邻/首个 */
+function closeTab(t: AdminTab, e: MouseEvent) {
+  e.stopPropagation()
+  const i = tabs.value.findIndex(x => x.path === t.path)
+  if (i < 0) return
+  const wasActive = isActiveTab(t)
+  tabs.value.splice(i, 1)
+  if (wasActive) {
+    const next = tabs.value[i] ?? tabs.value[i - 1] ?? tabs.value[0]
+    navigateTo(next ? next.path : '/')
+  }
+}
 
 const onLogout = async () => {
   useCookie('adminToken').value = null

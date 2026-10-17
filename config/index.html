@@ -559,6 +559,38 @@
             display: block;
         }
 
+        /* 连接配置 → 终端配置：下发项列表 */
+        .remote-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        .remote-table th,
+        .remote-table td {
+            text-align: left;
+            padding: 8px 10px;
+            border-bottom: 1px solid #eee;
+            vertical-align: top;
+            word-break: break-all;
+        }
+
+        .remote-table th {
+            color: #666;
+            font-weight: 600;
+            background: #fafafa;
+        }
+
+        .badge-remote {
+            display: inline-block;
+            padding: 1px 8px;
+            border-radius: 10px;
+            background: #eaf2fb;
+            color: #0067c0;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
         /* 连接配置：常见系统信息 */
         .sysinfo-grid {
             display: grid;
@@ -720,6 +752,12 @@
         </div>
 
         <div id="sysconfig" class="tab-content">
+            <div class="subnav">
+                <button class="sub-tab active" data-subtab="conn" onclick="showSysConfigTab('conn')">连接配置</button>
+                <button class="sub-tab" data-subtab="remote" onclick="showSysConfigTab('remote')">终端配置</button>
+            </div>
+
+            <div id="sysconfigConn" class="sub-tab-content active">
             <h3 class="section-title">服务器配置</h3>
             <div class="row-card" style="padding:20px 22px; max-width:680px;">
                 <div style="margin-bottom:14px;">
@@ -772,6 +810,19 @@
                 <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
                     <button class="btn btn-primary" onclick="saveReportName()">保存名称</button>
                     <span id="reportNameMsg" style="font-size:12px; color:#666;"></span>
+                </div>
+            </div>
+            </div>
+
+            <div id="sysconfigRemote" class="sub-tab-content">
+                <h3 class="section-title">控制中心下发的终端配置</h3>
+                <div class="row-card" style="padding:20px 22px;">
+                    <div id="remoteConfigBody"><div class="loading">加载中...</div></div>
+                    <div style="margin-top:14px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <button class="btn" onclick="loadRemoteConfig(true)">刷新</button>
+                        <button class="btn ghost" style="background:#fff1f0; color:#c0392b; border:1px solid #f0c0bc;" onclick="resetRemoteConfig()">一键重置</button>
+                        <span class="set-hint" style="margin:0;">只读展示；「一键重置」仅清除<strong>本机已生效</strong>的下发覆盖，后台仍在下发则下个周期会重新应用</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1271,6 +1322,126 @@
             if (el) el.classList.add('active');
         }
 
+        // 连接配置内的子 tab 切换（连接配置 / 终端配置）
+        function showSysConfigTab(sub) {
+            const targets = { conn: 'sysconfigConn', remote: 'sysconfigRemote' };
+            const target = targets[sub] || 'sysconfigConn';
+            document.querySelectorAll('#sysconfig .sub-tab').forEach(b => {
+                b.classList.toggle('active', b.dataset.subtab === sub);
+            });
+            document.querySelectorAll('#sysconfig .sub-tab-content').forEach(c => c.classList.remove('active'));
+            const el = document.getElementById(target);
+            if (el) el.classList.add('active');
+            if (sub === 'remote') loadRemoteConfig(false);
+        }
+
+        // ---------- 终端配置：控制中心下发、并在本机生效的配置项（只读） ----------
+        let remoteConfigLoaded = false;
+
+        function rcEsc(v) {
+            return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => (
+                { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+            ));
+        }
+
+        function rcFmt(v) {
+            if (v === true) return '开启';
+            if (v === false) return '关闭';
+            if (v === null || v === undefined || v === '') return '（空）';
+            return String(v);
+        }
+
+        async function loadRemoteConfig(force) {
+            const body = document.getElementById('remoteConfigBody');
+            if (!body) return;
+            if (remoteConfigLoaded && !force) return;
+            body.innerHTML = '<div class="loading">加载中...</div>';
+            try {
+                const res = await fetch('/system/remote-config', { headers: authHeaders() });
+                const json = await res.json();
+                if (json.status !== 'success') {
+                    body.innerHTML = '<div class="loading">加载失败：' + rcEsc(json.message || '未知错误') + '</div>';
+                    return;
+                }
+                remoteConfigLoaded = true;
+                renderRemoteConfig(body, json.data || {});
+            } catch (e) {
+                body.innerHTML = '<div class="loading">加载失败：' + rcEsc(e.message) + '</div>';
+            }
+        }
+
+        function renderRemoteConfig(body, d) {
+            // 全量配置项（allKeys 来自终端契约表的完整键清单）；缺省时回退到"仅已接管项"
+            let rows = [];
+            if (Array.isArray(d.allKeys) && d.allKeys.length) {
+                rows = d.allKeys.map(it => ({
+                    key: it.key,
+                    value: rcFmt(it.value),
+                    local: it.managed ? rcFmt(it.localValue) : '—',
+                    managed: !!it.managed
+                }));
+            } else {
+                const main = d.mainItems || {};
+                const plugin = d.pluginItems || {};
+                Object.keys(main).forEach(k => rows.push({ key: k, value: rcFmt(main[k]), local: '—', managed: true }));
+                Object.keys(plugin).forEach(pid => {
+                    const item = plugin[pid] || {};
+                    Object.keys(item).forEach(k => rows.push({ key: pid + '.' + k, value: rcFmt(item[k]), local: '—', managed: true }));
+                });
+            }
+
+            const managedCount = rows.filter(r => r.managed).length;
+            const version = (d.appliedVersion === undefined || d.appliedVersion === null) ? '0' : d.appliedVersion;
+            let html = '<div class="set-hint" style="margin:0 0 12px;">'
+                + '来源：自助机后台管理系统（控制中心）· 配置版本 <code>' + rcEsc(version) + '</code>'
+                + ' · 拉取周期 ' + rcEsc(d.checkIntervalMin || '-') + ' 分钟'
+                + '<br/>服务器地址：<code>' + rcEsc(d.baseUrl || '未配置') + '</code>'
+                + ' · 共 ' + rows.length + ' 项，其中 <strong>' + managedCount + ' 项被控制中心修改</strong>';
+            if (d.enabled === false) {
+                html += '<br/><span style="color:#e67e22;">远程配置拉取已关闭（RemoteConfig.Enabled=false），以下为上次拉取后保留的生效值。</span>';
+            }
+            html += '</div>';
+
+            if (rows.length === 0) {
+                html += '<div style="color:#888; font-size:13px; padding:6px 0;">未获取到配置项清单。</div>';
+            } else {
+                html += '<table class="remote-table"><thead><tr>'
+                    + '<th style="width:38%;">配置项</th><th style="width:22%;">当前生效值</th>'
+                    + '<th style="width:16%;">状态</th><th>本地值（重置后回落）</th>'
+                    + '</tr></thead><tbody>';
+                rows.forEach(r => {
+                    html += '<tr>'
+                        + '<td><code>' + rcEsc(r.key) + '</code></td>'
+                        + '<td>' + rcEsc(r.value) + '</td>'
+                        + '<td>' + (r.managed
+                            ? '<span class="badge-remote">控制中心已改</span>'
+                            : '<span class="muted" style="font-size:12px;">本地配置</span>') + '</td>'
+                        + '<td class="muted">' + rcEsc(r.local) + '</td>'
+                        + '</tr>';
+                });
+                html += '</tbody></table>';
+            }
+            body.innerHTML = html;
+        }
+
+        /** 一键重置：清除本机已生效的下发覆盖（回落本地配置；后台仍下发则下个周期会重新应用） */
+        async function resetRemoteConfig() {
+            if (!window.confirm('确认清除本机已生效的全部下发覆盖、回落到本地配置？\n\n注意：若控制中心仍在持续下发这些项，下个拉取周期（≤5 分钟）会重新应用。')) return;
+            try {
+                const res = await fetch('/system/remote-config/reset', { method: 'POST', headers: authHeaders() });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    remoteConfigLoaded = true;
+                    renderRemoteConfig(document.getElementById('remoteConfigBody'), json.data || {});
+                    alert(json.message || '已重置');
+                } else {
+                    alert('重置失败：' + (json.message || '未知错误'));
+                }
+            } catch (e) {
+                alert('重置失败：' + e.message);
+            }
+        }
+
         function showTab(tabId) {
             const target = document.getElementById(tabId);
             if (!target) return; // 防御：tab 尚未注册（如插件菜单异步加载中）时静默忽略
@@ -1283,7 +1454,11 @@
             if (TAB_TITLES[tabId]) {
                 document.getElementById('pageTitle').textContent = TAB_TITLES[tabId];
             }
-            if (tabId === 'sysconfig' && !serverConfigLoaded) loadServerConfig();
+            if (tabId === 'sysconfig') {
+                if (!serverConfigLoaded) loadServerConfig();
+                // 子 tab 兜底：无激活项时回到「连接配置」
+                if (!document.querySelector('#sysconfig .sub-tab-content.active')) showSysConfigTab('conn');
+            }
             if (tabId === 'plugins' && !pluginsLoaded) loadPlugins();
             if (tabId === 'settings') {
                 if (!systemSettingsLoaded) loadSystemSettings();

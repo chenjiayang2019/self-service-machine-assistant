@@ -46,6 +46,21 @@ namespace ThisDLL.Core.Services
             Apply(null, "0");
         }
 
+        /// <summary>
+        /// 当前生效的插件覆盖项快照（pluginId → 键 → 值，深拷贝），
+        /// 供本机管理页「连接配置 → 终端配置」展示。
+        /// </summary>
+        public Dictionary<string, Dictionary<string, object>> GetOverridesSnapshot()
+        {
+            lock (_lock)
+            {
+                return _pluginOverrides.ToDictionary(
+                    kv => kv.Key,
+                    kv => new Dictionary<string, object>(kv.Value, StringComparer.Ordinal),
+                    StringComparer.OrdinalIgnoreCase);
+            }
+        }
+
         /// <summary>把控制中心的覆盖项叠加到插件本地配置 JSON 上；无覆盖时原样返回 localJson</summary>
         public string MergePluginConfigJson(string pluginId, string localJson)
         {

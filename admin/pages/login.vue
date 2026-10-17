@@ -9,7 +9,10 @@ const message = ref('')
 const messageOk = ref(false)
 
 async function onSubmit() {
-    const value = token.value.trim()
+    // 从聊天/网页复制令牌时极易混入零宽空格(U+200B)、BOM(U+FEFF)、全角空格等不可见字符，
+    // 其码点 >0xFF，会让 fetch 构造 Headers 时抛 "String contains non ISO-8859-1 code point"。
+    // 令牌本身是可打印 ASCII（默认 64 位十六进制），这里统一剔除所有非可打印 ASCII 字符后再校验。
+    const value = token.value.replace(/[^\x20-\x7E]/g, '').trim()
     if (!value) {
         message.value = '请输入管理令牌'
         messageOk.value = false

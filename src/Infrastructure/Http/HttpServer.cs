@@ -93,6 +93,7 @@ namespace ThisDLL.Infrastructure.Http
         private WebSocketServer _webSocketServer;
         private ICameraHandler _cameraHandler;
         private readonly CameraPluginHost _pluginHost;
+        private ThisDLL.Infrastructure.RemoteConfig.RemoteConfigService _remoteConfigService;
         private readonly AppPluginHost _appPluginHost;
         private bool _disposed;
         private long _totalRequests;
@@ -179,6 +180,15 @@ namespace ThisDLL.Infrastructure.Http
             _reportService = reportService;
         }
 
+        /// <summary>
+        /// 注入远程配置服务（供本机管理页「连接配置 → 终端配置」读取已生效的下发配置）。
+        /// 装配顺序：HttpServer 先构造，RemoteConfigService 随后创建并回调注入。
+        /// </summary>
+        public void SetRemoteConfigService(ThisDLL.Infrastructure.RemoteConfig.RemoteConfigService remoteConfigService)
+        {
+            _remoteConfigService = remoteConfigService;
+        }
+
         #endregion
 
         #region Route Cache
@@ -206,6 +216,10 @@ namespace ThisDLL.Infrastructure.Http
             _routeCache["POST:/camera/plugins/open-folder"] = HandleCameraPluginsOpenFolderAsync;
             _routeCache["GET:/system/settings"] = HandleSystemSettingsGetAsync;
             _routeCache["POST:/system/settings"] = HandleSystemSettingsSaveAsync;
+            // 本机已生效的控制中心下发配置（管理页「连接配置 → 终端配置」）
+            _routeCache["GET:/system/remote-config"] = HandleRemoteConfigStatusAsync;
+            // 一键重置：清除本机已生效的下发覆盖，回落本地配置（管理页「连接配置 → 终端配置」）
+            _routeCache["POST:/system/remote-config/reset"] = HandleRemoteConfigResetAsync;
             // 摄像头设置 schema（静态精确路由：必须在 stream/options 前缀分支之前命中，否则会被当成 deviceId）
             _routeCache["GET:/stream/options/schema"] = HandleStreamOptionsSchemaAsync;
         }
@@ -1203,6 +1217,80 @@ namespace ThisDLL.Infrastructure.Http
             }
         }
 
+        private async Task HandleRemoteConfigStatusAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            try
+            {
+                if (_remoteConfigService == null)
+                {
+                    await SendJsonResponseAsync(context, HttpStatusCode.OK, new
+                    {
+                        status = "success",
+                        data = new
+                        {
+                            enabled = false,
+                            message = "远程配置服务未初始化",
+                            mainItems = new Dictionary<string, object>(),
+                            pluginItems = new Dictionary<string, object>()
+                        }
+                    });
+                    return;
+                }
+
+                await SendJsonResponseAsync(context, HttpStatusCode.OK, new
+                {
+                    status = "success",
+                    data = _remoteConfigService.GetAppliedSnapshot()
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.Error("[RemoteConfig] 读取下发配置快照失败", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
+        /// <summary>一键重置：清除本机已生效的全部下发覆盖（回落本地配置）</summary>
+        private async Task HandleRemoteConfigResetAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            try
+            {
+                if (_remoteConfigService == null)
+                {
+                    await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                        new { status = "error", message = "远程配置服务未初始化" });
+                    return;
+                }
+
+                _remoteConfigService.ResetRemoteOverrides();
+                await SendJsonResponseAsync(context, HttpStatusCode.OK, new
+                {
+                    status = "success",
+                    message = "已清除本机下发覆盖，回落本地配置（若控制中心仍在下发，下个拉取周期会重新应用）",
+                    data = _remoteConfigService.GetAppliedSnapshot()
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.Error("[RemoteConfig] 一键重置失败", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
         private async Task HandleSystemSettingsGetAsync(HttpListenerContext context, string path)
         {
             if (!ValidateApiKey(context.Request))
@@ -1751,6 +1839,15 @@ namespace ThisDLL.Infrastructure.Http
 
             var detectors = GetDetectorStatusSafe();
 
+            // 采集侧分辨率/帧率：优先取插件引擎聚合的真实设备能力；Legacy 引擎或查询失败回退默认值。
+            var aggregated = _pluginHost?.GetAggregatedCapabilities();
+            var captureResolutions = (aggregated != null && aggregated.Resolutions.Count > 0)
+                ? aggregated.Resolutions.ToArray()
+                : new[] { "640x480", "1280x720", "1920x1080" };
+            var captureFpsOptions = (aggregated != null && aggregated.FpsOptions.Count > 0)
+                ? aggregated.FpsOptions.ToArray()
+                : new[] { 30, 25, 15 };
+
             await SendJsonResponseAsync(context, HttpStatusCode.OK, new
             {
                 status = "success",
@@ -1761,10 +1858,12 @@ namespace ThisDLL.Infrastructure.Http
                     capabilities = new
                     {
                         currentEngine = _settings.CameraEngine,
-                        captureResolutions = new[] { "640x480", "1280x720", "1920x1080" },
-                        captureFpsOptions = new[] { 30, 25, 15 },
+                        captureResolutions,
+                        captureFpsOptions,
                         captureSideSwitchable = false,
-                        note = "分辨率以输出软缩放实现；采集侧分辨率由摄像头能力决定"
+                        note = aggregated != null
+                            ? "分辨率取真实采集设备能力（多插件聚合并集），输出侧仍以软缩放实现"
+                            : "分辨率以输出软缩放实现；采集侧分辨率由摄像头能力决定（能力查询不可用，已回退默认值）"
                     },
                     diagnostics = new
                     {

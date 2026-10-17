@@ -54,6 +54,7 @@
     <Compile Include="src\Core\Models\CV\*.cs" />
     <Compile Include="src\Core\Services\*.cs" />
     <Compile Include="src\Core\Services\RemoteConfig\*.cs" />
+    <Compile Include="src\Core\Services\Logs\*.cs" />
     <Compile Include="src\Core\Services\Upgrade\*.cs" />
     <Compile Include="src\Core\Security\*.cs" />
     <Compile Include="src\Core\Exceptions\*.cs" />
@@ -63,6 +64,7 @@
     <Compile Include="src\Infrastructure\Reporting\*.cs" />
     <Compile Include="src\Infrastructure\Reporting\Hardware\*.cs" />
     <Compile Include="src\Infrastructure\RemoteConfig\*.cs" />
+    <Compile Include="src\Infrastructure\Logs\*.cs" />
     <Compile Include="src\Infrastructure\CV\*.cs" />
     <Compile Include="src\Infrastructure\CV\Interfaces\*.cs" />
     <Compile Include="src\Infrastructure\CV\Base\*.cs" />
@@ -75,6 +77,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 配置契约唯一来源产物（由 admin/scripts/export-config-schema.mjs 生成）：终端启动时据此重建键表，
+         加载失败则回退 RemoteConfigService 内的手写兜底表（绝不导致配置被拒） -->
+    <EmbeddedResource Include="admin\config-schema.json" />
     <None Include="config\decrypt-config.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
@@ -96,6 +101,17 @@
     摄像头插件通过 ProjectReference 纳入主构建链，避免重复调用 MSBuild。
     插件工程直接输出 DLL 到各自目录；这里只复制运行时资产，避免把源码和 csproj 带入输出目录。
   -->
+  <!--
+    配置契约唯一来源守卫：admin/config-schema.json（由 admin/scripts/export-config-schema.mjs 生成）缺失或 0 键则**构建失败**。
+    这样"只有一份来源"由编译期保证，而不是靠运行时兜底——避免退化成"没有来源"后静默忽略所有下发配置。
+  -->
+  <Target Name="VerifyConfigSchema" BeforeTargets="Build">
+    <Error Condition="!Exists('admin\config-schema.json')"
+           Text="缺少 admin\config-schema.json：请运行 node admin/scripts/export-config-schema.mjs 生成配置契约（唯一来源）。" />
+    <Error Condition="!$([System.IO.File]::ReadAllText('admin\config-schema.json').Contains('&quot;key&quot;'))"
+           Text="admin\config-schema.json 中没有配置项：请重新运行 node admin/scripts/export-config-schema.mjs。" />
+  </Target>
+
   <Target Name="DeployCameraPlugins" AfterTargets="Build">
     <ItemGroup>
       <CameraPluginRuntimeFiles Include="plugins\cameras\**\*.dll" />

@@ -322,6 +322,67 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
             return s.Contains("VID_") && s.Contains("PID_") ? s : string.Empty;
         }
 
+        /// <summary>
+        /// 聚合所有已加载插件的真实采集能力（分辨率/帧率并集去重，跨插件缓存）。
+        /// 单插件实例缓存其 GetCapabilities（AcquireProbe 复用同一实例）；本方法再跨插件取并集。
+        /// 任何插件抛异常都被吞掉，返回 null 表示完全无法获取（交由调用方回退默认值）。
+        /// </summary>
+        public CameraCapabilities GetAggregatedCapabilities()
+        {
+            var resolutions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var fpsOptions = new HashSet<int>();
+            var any = false;
+            lock (_sync)
+            {
+                foreach (var plugin in _plugins)
+                {
+                    try
+                    {
+                        var probe = AcquireProbe(plugin.Manifest.Id);
+                        if (probe == null) continue;
+                        var cap = probe.GetCapabilities();
+                        if (cap == null) continue;
+                        any = true;
+                        if (cap.Resolutions != null)
+                        {
+                            foreach (var r in cap.Resolutions)
+                            {
+                                if (!string.IsNullOrWhiteSpace(r)) resolutions.Add(r);
+                            }
+                        }
+                        if (cap.FpsOptions != null)
+                        {
+                            foreach (var f in cap.FpsOptions) fpsOptions.Add(f);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.Warning($"[PluginHost] 聚合能力时插件 {plugin.Manifest.Id} 失败：{ex.Message}");
+                    }
+                }
+            }
+
+            if (!any) return null;
+            return new CameraCapabilities
+            {
+                Resolutions = resolutions.OrderBy(ParseRes).ToArray(),
+                FpsOptions = fpsOptions.OrderBy(x => x).ToArray(),
+                SupportsEnumeration = true
+            };
+        }
+
+        private static (int Width, int Height) ParseRes(string resolution)
+        {
+            var parts = resolution.Split('x');
+            if (parts.Length == 2 &&
+                int.TryParse(parts[0], out var w) &&
+                int.TryParse(parts[1], out var h))
+            {
+                return (w, h);
+            }
+            return (0, 0);
+        }
+
         /// <summary>获取插件声明的设置页 URL（未声明返回 null）</summary>
         public string GetSettingsPage(string providerId)
         {

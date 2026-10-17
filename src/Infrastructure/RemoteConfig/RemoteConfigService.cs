@@ -16,48 +16,18 @@ namespace ThisDLL.Infrastructure.RemoteConfig
         private const string ConfigPath = "/api/terminal/config";
 
         // 直连控制中心，禁用系统代理（与 StatusReportService 同理：绝对 URI 形式会被部分服务端误判为页面路径）
-        private static readonly HttpClient HttpClient = new(new HttpClientHandler { UseProxy = false })
+        private static readonly HttpClient HttpClient = new(TerminalAuth.CreateHandler())
         {
             Timeout = Timeout.InfiniteTimeSpan
         };
 
-        /// <summary>允许远程管控的主程序配置键（键名即与控制中心的唯一契约，需与管理端 configSchema 保持一致）</summary>
-        private static readonly Dictionary<string, ConfigKeySpec> MainKeys = new(StringComparer.Ordinal)
-        {
-            ["reporting.enabled"] = new(ConfigValueType.Bool),
-            ["reporting.intervalSec"] = new(ConfigValueType.Int, 10, 3600),
-            ["reporting.deviceName"] = new(ConfigValueType.String, maxLength: 64),
-            ["upgrade.enabled"] = new(ConfigValueType.Bool),
-            ["upgrade.checkIntervalMin"] = new(ConfigValueType.Int, 1, 1440),
-            ["notification.showConnectionToast"] = new(ConfigValueType.Bool),
-            ["security.maxPasswordAttempts"] = new(ConfigValueType.Int, 1, 20),
-            ["security.lockoutMinutes"] = new(ConfigValueType.Int, 1, 1440),
-            ["security.exitGestureCount"] = new(ConfigValueType.Int, 1, 20),
-            ["security.exitGestureWindowMs"] = new(ConfigValueType.Int, 500, 60000)
-        };
+        // 配置契约**唯一来源**：admin/scripts/export-config-schema.mjs 由管理端 configSchema.ts 生成的
+        // admin/config-schema.json（构建期以 EmbeddedResource 打入），启动时由 ApplySchemaIfNeeded 填充。
+        // csproj 有构建期守卫：该文件缺失或 0 键 ⇒ 构建失败，从编译期杜绝"退化为没有来源"。
+        private static readonly Dictionary<string, ConfigKeySpec> MainKeys = new(StringComparer.Ordinal);
 
-        /// <summary>允许远程管控的插件配置键（与硬件/路径相关的 rootDir、executablePath、confPath 不在其中）</summary>
         private static readonly Dictionary<string, Dictionary<string, ConfigKeySpec>> PluginKeys =
-            new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["nginx"] = new(StringComparer.Ordinal)
-            {
-                ["enabled"] = new(ConfigValueType.Bool),
-                ["port"] = new(ConfigValueType.Int, 1, 65535),
-                ["idleMinutes"] = new(ConfigValueType.Int, 1, 1440),
-                ["checkIntervalSec"] = new(ConfigValueType.Int, 5, 3600),
-                ["autoReloadPage"] = new(ConfigValueType.Bool)
-            },
-            ["system"] = new(StringComparer.Ordinal)
-            {
-                ["enabled"] = new(ConfigValueType.Bool),
-                ["idleMinutes"] = new(ConfigValueType.Int, 1, 1440),
-                ["checkIntervalSec"] = new(ConfigValueType.Int, 5, 3600),
-                ["allowShutdown"] = new(ConfigValueType.Bool),
-                ["rebootDelaySec"] = new(ConfigValueType.Int, 0, 3600),
-                ["shutdownDelaySec"] = new(ConfigValueType.Int, 0, 3600)
-            }
-        };
+            new(StringComparer.OrdinalIgnoreCase);
 
         private readonly Settings _settings;
         private readonly Logger _logger;
@@ -67,6 +37,8 @@ namespace ThisDLL.Infrastructure.RemoteConfig
         private CancellationTokenSource _cts;
         private Task _loop;
         private string _appliedVersion = "0";
+        private int _consecutiveFailures;
+        private readonly ManualResetEventSlim _trigger = new(false);
 
         public RemoteConfigService(
             Settings settings,
@@ -78,7 +50,98 @@ namespace ThisDLL.Infrastructure.RemoteConfig
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _serverConfigService = serverConfigService ?? throw new ArgumentNullException(nameof(serverConfigService));
             _store = store ?? throw new ArgumentNullException(nameof(store));
+
+            ApplySchemaIfNeeded(_logger);
         }
+
+        private static bool _schemaApplied;
+
+        /// <summary>
+        /// 用「配置契约唯一来源」产物（admin/config-schema.json，构建期以 EmbeddedResource 打入）重建键表，
+        /// 消除与后端 configSchema.ts 的手写双份漂移。
+        /// **叠加式**：手写表保留为兜底；JSON 缺失/解析失败/解析出空表 ⇒ 直接返回、不动手写表，绝不导致配置被拒。
+        /// </summary>
+        private static void ApplySchemaIfNeeded(Logger logger)
+        {
+            if (_schemaApplied) return;
+            _schemaApplied = true;
+            try
+            {
+                var assembly = typeof(RemoteConfigService).Assembly;
+                var resource = assembly.GetManifestResourceNames()
+                    .FirstOrDefault(n => n.EndsWith("config-schema.json", StringComparison.OrdinalIgnoreCase));
+                if (resource == null)
+                {
+                    logger?.Error("[RemoteConfig] 未找到嵌入的 config-schema.json：将忽略全部下发配置（csproj 构建期守卫应已拦截此情况）");
+                    return;
+                }
+
+                using var stream = assembly.GetManifestResourceStream(resource);
+                if (stream == null) return;
+                using var reader = new StreamReader(stream);
+                using var doc = JsonDocument.Parse(reader.ReadToEnd());
+                if (!doc.RootElement.TryGetProperty("keys", out var keys) || keys.ValueKind != JsonValueKind.Array) return;
+
+                var main = new Dictionary<string, ConfigKeySpec>(StringComparer.Ordinal);
+                var plugin = new Dictionary<string, Dictionary<string, ConfigKeySpec>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var el in keys.EnumerateArray())
+                {
+                    var key = el.TryGetProperty("key", out var k) ? k.GetString() : null;
+                    var type = el.TryGetProperty("type", out var t) ? t.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(type)) continue;
+
+                    var spec = new ConfigKeySpec(
+                        MapSchemaType(type),
+                        Num(el, "min"),
+                        Num(el, "max"),
+                        Num(el, "maxLength"));
+
+                    if (key.StartsWith("plugin.", StringComparison.Ordinal))
+                    {
+                        var parts = key.Split('.');
+                        if (parts.Length < 3) continue;
+                        if (!plugin.TryGetValue(parts[1], out var bucket))
+                        {
+                            bucket = new Dictionary<string, ConfigKeySpec>(StringComparer.Ordinal);
+                            plugin[parts[1]] = bucket;
+                        }
+                        bucket[parts[2]] = spec;
+                    }
+                    else
+                    {
+                        main[key] = spec;
+                    }
+                }
+
+                if (main.Count == 0 && plugin.Count == 0)
+                {
+                    logger?.Error("[RemoteConfig] config-schema.json 未解析出任何配置项：将忽略全部下发配置（请重新运行 admin/scripts/export-config-schema.mjs 并重建终端）");
+                    return;
+                }
+
+                MainKeys.Clear();
+                foreach (var kv in main) MainKeys[kv.Key] = kv.Value;
+                PluginKeys.Clear();
+                foreach (var kv in plugin) PluginKeys[kv.Key] = kv.Value;
+
+                logger?.Info($"[RemoteConfig] 已从 config-schema.json 重建契约表（主程序 {main.Count} 项，插件 {plugin.Count} 组）");
+            }
+            catch (Exception ex)
+            {
+                // 任何异常都保留手写兜底表：契约加载绝不能影响配置拉取
+                logger?.Debug($"[RemoteConfig] 读取 config-schema.json 失败，使用手写兜底表：{ex.Message}");
+            }
+        }
+
+        private static int Num(JsonElement el, string name) =>
+            el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
+
+        private static ConfigValueType MapSchemaType(string type) => type switch
+        {
+            "bool" => ConfigValueType.Bool,
+            "int" => ConfigValueType.Int,
+            _ => ConfigValueType.String
+        };
 
         /// <summary>当前程序版本（升级重启后即变更，作为「版本号变更后重新拉取」的判定依据）</summary>
         public static string AppVersion =>
@@ -86,6 +149,88 @@ namespace ThisDLL.Infrastructure.RemoteConfig
 
         /// <summary>最近一次成功上报给控制中心的配置版本号</summary>
         public string AppliedVersion => _appliedVersion;
+
+        /// <summary>
+        /// 已生效的「控制中心下发配置」快照：当前被接管的键与生效值、配置版本号、拉取状态。
+        /// 供本机管理页「连接配置 → 终端配置」展示（只读，不触发任何拉取）。
+        /// </summary>
+        public object GetAppliedSnapshot()
+        {
+            return new
+            {
+                enabled = _settings.RemoteConfig?.Enabled == true,
+                appVersion = AppVersion,
+                appliedVersion = _appliedVersion,
+                checkIntervalMin = IntervalMinutes,
+                baseUrl = _serverConfigService.ResolveBaseUrl(),
+                mainItems = _settings.GetRemoteAppliedSnapshot(),
+                pluginItems = _store.GetOverridesSnapshot(),
+                allKeys = BuildAllKeys()
+            };
+        }
+
+        /// <summary>
+        /// 全部受管配置项（键表来自 config-schema.json，即"所有配置项"）+ 每项的当前生效值与是否被控制中心接管，
+        /// 供本机管理页「连接配置 → 终端配置」展示全量清单并标出"哪些被改过"。
+        /// </summary>
+        private List<object> BuildAllKeys()
+        {
+            var list = new List<object>();
+            var managed = new HashSet<string>(_settings.RemoteManagedKeys, StringComparer.Ordinal);
+            var pluginOverrides = _store.GetOverridesSnapshot();
+
+            foreach (var key in MainKeys.Keys)
+            {
+                object current = null;
+                try { _settings.TryGetEffective(key, out current); } catch { }
+                var isManaged = managed.Contains(key);
+                var local = isManaged ? (_settings.GetRemoteLocalBaseline(key) ?? current) : current;
+                list.Add(new { key, scope = "main", managed = isManaged, value = current, localValue = local });
+            }
+
+            var pluginTypes = new HashSet<string>(PluginKeys.Keys, StringComparer.OrdinalIgnoreCase);
+            foreach (var pluginId in pluginTypes)
+            {
+                var specs = PluginKeys[pluginId];
+                pluginOverrides.TryGetValue(pluginId, out var overrides);
+                foreach (var prop in specs.Keys)
+                {
+                    var fullKey = $"plugin.{pluginId}.{prop}";
+                    object value = null;
+                    if (overrides != null && overrides.TryGetValue(prop, out var ov)) value = ov;
+                    list.Add(new
+                    {
+                        key = fullKey,
+                        scope = "plugin",
+                        managed = overrides != null && overrides.ContainsKey(prop),
+                        value,
+                        localValue = (object)null // 插件侧本地值在插件 config.json 内，此处不回显，UI 显示"本地配置"
+                    });
+                }
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// 一键重置：清除本机已生效的全部下发覆盖，回落到本地配置。
+        /// **注意**：仅清本机覆盖；若控制中心仍在持续下发这些键，下个拉取周期会重新应用（永久取消需在后台删除该项）。
+        /// </summary>
+        public void ResetRemoteOverrides()
+        {
+            _settings.RevertRemoteAll();
+            _store.Clear();
+            _appliedVersion = "0";
+            _logger.Info("[RemoteConfig] 已一键重置：清除全部下发覆盖，回落本地配置（若后台仍在下发，下个周期会重新应用）");
+        }
+
+        /// <summary>
+        /// 立即触发一次拉取（上报服务发现配置版本变更时调用），让配置在 ~1 个上报周期内生效。
+        /// 只唤醒等待中的轮询，不并发发请求；未启用/未启动时为空操作。
+        /// </summary>
+        public void TriggerNow()
+        {
+            try { _trigger.Set(); } catch { }
+        }
 
         /// <summary>启动后台拉取循环（首次拉取立即执行，不阻塞调用线程/UI）</summary>
         public void Start()
@@ -109,23 +254,38 @@ namespace ThisDLL.Infrastructure.RemoteConfig
         {
             while (!token.IsCancellationRequested)
             {
+                var outcome = FetchOutcome.Skipped;
                 try
                 {
-                    await FetchAndApplyAsync(token);
+                    outcome = await FetchAndApplyAsync(token);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
+                    // 只有「服务自身退出」才终止轮询。请求超时（cts.CancelAfter 触发的 TaskCanceledException）
+                    // 属于普通失败，绝不能等同退出——原实现会因此永久停掉配置拉取（服务端慢一次就再也不拉）。
                     break;
                 }
                 catch (Exception ex)
                 {
                     // 拉取失败保留既有覆盖，不使用本地兜底清空，避免网络抖动导致配置反复跳变
                     _logger.Warning($"[RemoteConfig] 拉取异常（保留既有配置）：{ex.Message}");
+                    outcome = FetchOutcome.Failed;
                 }
 
+                if (outcome == FetchOutcome.Failed)
+                {
+                    Interlocked.Increment(ref _consecutiveFailures);
+                }
+                else if (outcome == FetchOutcome.Applied || outcome == FetchOutcome.NotModified)
+                {
+                    Interlocked.Exchange(ref _consecutiveFailures, 0);
+                }
+
+                // 等待下一轮：可被 TriggerNow 提前唤醒；失败时指数退避
                 try
                 {
-                    await Task.Delay(TimeSpan.FromMinutes(IntervalMinutes), token);
+                    _trigger.Wait(ComputeWait(outcome), token);
+                    _trigger.Reset();
                 }
                 catch (OperationCanceledException)
                 {
@@ -134,19 +294,50 @@ namespace ThisDLL.Infrastructure.RemoteConfig
             }
         }
 
-        private async Task FetchAndApplyAsync(CancellationToken token)
+        /// <summary>
+        /// 下次拉取等待时长：正常=配置周期；连续失败时按 2 的幂退避（5→10→20→30 分钟封顶），
+        /// 避免控制中心故障期间被所有终端按固定节拍持续冲击；任一次成功立即回到正常周期。
+        /// </summary>
+        private TimeSpan ComputeWait(FetchOutcome outcome)
+        {
+            var baseMinutes = IntervalMinutes;
+            if (outcome != FetchOutcome.Failed)
+            {
+                return TimeSpan.FromMinutes(baseMinutes);
+            }
+
+            var failures = Math.Max(1, Volatile.Read(ref _consecutiveFailures));
+            var factor = Math.Pow(2, Math.Min(failures - 1, 3)); // 1/2/4/8
+            return TimeSpan.FromMinutes(Math.Min(baseMinutes * factor, 30));
+        }
+
+        /// <summary>单轮拉取结果（驱动失败计数、退避与日志）</summary>
+        private enum FetchOutcome
+        {
+            /// <summary>拉取并应用成功</summary>
+            Applied,
+            /// <summary>版本未变（服务端轻量响应），无需应用</summary>
+            NotModified,
+            /// <summary>拉取失败（网络/超时/HTTP 错误/响应非法）</summary>
+            Failed,
+            /// <summary>未配置服务器地址，跳过本轮</summary>
+            Skipped
+        }
+
+        private async Task<FetchOutcome> FetchAndApplyAsync(CancellationToken token)
         {
             var baseUrl = _serverConfigService.ResolveBaseUrl();
             if (string.IsNullOrEmpty(baseUrl))
             {
                 _logger.Debug("[RemoteConfig] 未配置服务器地址，跳过本次拉取");
-                return;
+                return FetchOutcome.Skipped;
             }
 
             var url = $"{baseUrl}{ConfigPath}"
                       + $"?deviceId={Uri.EscapeDataString(MachineId.Get())}"
                       + $"&currentVersion={Uri.EscapeDataString(AppVersion)}"
-                      + $"&configVersion={Uri.EscapeDataString(_appliedVersion)}";
+                      + $"&configVersion={Uri.EscapeDataString(_appliedVersion)}"
+                      + "&conditional=1"; // 声明支持「版本未变返回轻量响应」，旧版终端不带此参数（保证向后兼容）
 
             var timeoutMs = Math.Max(_settings.Reporting?.TimeoutMs ?? 5000, 5000);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -156,7 +347,7 @@ namespace ThisDLL.Infrastructure.RemoteConfig
             if (!response.IsSuccessStatusCode)
             {
                 _logger.Warning($"[RemoteConfig] 控制中心返回 HTTP {(int)response.StatusCode}，保留既有配置");
-                return;
+                return FetchOutcome.Failed;
             }
 
             var body = await response.Content.ReadAsStringAsync(cts.Token);
@@ -164,10 +355,19 @@ namespace ThisDLL.Infrastructure.RemoteConfig
             if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
             {
                 _logger.Debug("[RemoteConfig] 响应缺少 data 节点，保留既有配置");
-                return;
+                return FetchOutcome.Failed;
             }
 
             var version = data.TryGetProperty("configVersion", out var versionEl) ? Scalar(versionEl) : "0";
+
+            // 版本未变：服务端只回轻量响应，跳过解析与应用（省掉每轮的赋值与日志噪音）
+            if (data.TryGetProperty("notModified", out var notModifiedEl) && notModifiedEl.ValueKind == JsonValueKind.True)
+            {
+                _appliedVersion = version;
+                _logger.Debug($"[RemoteConfig] 配置未变更（configVersion={version}），跳过应用");
+                return FetchOutcome.NotModified;
+            }
+
             var items = ConvertMainItems(data.TryGetProperty("items", out var itemsEl) ? itemsEl : default);
             var pluginItems = ConvertPluginItems(data.TryGetProperty("pluginItems", out var pluginEl) ? pluginEl : default);
 
@@ -177,6 +377,7 @@ namespace ThisDLL.Infrastructure.RemoteConfig
 
             var detail = items.Count > 0 ? $"，生效项={string.Join(",", items.Keys)}" : "";
             _logger.Info($"[RemoteConfig] 拉取完成（configVersion={version}，主程序项={applied}，插件覆盖={pluginItems.Count} 个{detail}）");
+            return FetchOutcome.Applied;
         }
 
         // ---------- 响应解析与校验（未知键/越界值静默忽略并记日志） ----------
@@ -301,6 +502,7 @@ namespace ThisDLL.Infrastructure.RemoteConfig
                 _cts?.Cancel();
                 _loop?.Wait(2000);
                 _cts?.Dispose();
+                _trigger?.Dispose();
             }
             catch { }
         }

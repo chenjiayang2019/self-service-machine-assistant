@@ -13,9 +13,10 @@ namespace ThisDLL.Plugin.Nginx
 
         /// <summary>
         /// nginx 监听端口（自助机前端由 nginx 在此端口托管）。
-        /// 默认 8082：主程序占用 HttpPort(默认 8080) 与 WebSocket(HttpPort+1，默认 8081)，故此处避开以免端口冲突。
+        /// 默认 8083：主程序占用 HttpPort 与 WebSocket(HttpPort+1)。HttpPort 默认 8080（占 8080/8081）、
+        /// 本机实测配成 8081（占 8081/8082），8083 对这两种情况都能避开，故比原 8082 更安全。
         /// </summary>
-        public int Port { get; set; } = 8082;
+        public int Port { get; set; } = 8083;
 
         /// <summary>web 内容根目录（相对主程序目录为 wwwroot，也可填绝对路径）</summary>
         public string RootDir { get; set; } = "wwwroot";

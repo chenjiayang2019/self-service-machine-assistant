@@ -35,13 +35,12 @@ export const CONFIG_KEYS: ConfigKeySpec[] = [
   { key: 'notification.showConnectionToast', group: '通知与安全', label: '连接状态右下角提示', type: 'bool' },
   { key: 'security.maxPasswordAttempts', group: '通知与安全', label: '密码最大尝试次数', type: 'int', min: 1, max: 20 },
   { key: 'security.lockoutMinutes', group: '通知与安全', label: '密码锁定分钟数', type: 'int', min: 1, max: 1440 },
-  { key: 'security.exitGestureCount', group: '通知与安全', label: '退出手势连击次数', type: 'int', min: 1, max: 20 },
-  { key: 'security.exitGestureWindowMs', group: '通知与安全', label: '退出手势时间窗（毫秒）', type: 'int', min: 500, max: 60000 },
   // 插件配置：nginx
   { key: 'plugin.nginx.enabled', group: '插件配置', label: 'nginx 插件开关', type: 'bool' },
   {
     key: 'plugin.nginx.port', group: '插件配置', label: 'nginx 监听端口', type: 'int', min: 1, max: 65535,
-    warnValues: [8080, 8081], hint: '8080/8081 与主程序 HTTP/WebSocket 端口冲突，会导致 nginx 无法启动'
+    warnValues: [8080, 8081],
+    hint: '8080/8081 与主程序 HTTP/WebSocket 端口冲突，会导致 nginx 无法启动；修改后需重启 nginx 插件才生效（不会热切换监听）'
   },
   { key: 'plugin.nginx.idleMinutes', group: '插件配置', label: 'nginx 空闲阈值（分钟）', type: 'int', min: 1, max: 1440 },
   { key: 'plugin.nginx.checkIntervalSec', group: '插件配置', label: 'nginx 任务检测周期（秒）', type: 'int', min: 5, max: 3600 },
@@ -51,8 +50,14 @@ export const CONFIG_KEYS: ConfigKeySpec[] = [
   { key: 'plugin.system.idleMinutes', group: '插件配置', label: '系统管理空闲阈值（分钟）', type: 'int', min: 1, max: 1440 },
   { key: 'plugin.system.checkIntervalSec', group: '插件配置', label: '系统任务检测周期（秒）', type: 'int', min: 5, max: 3600 },
   { key: 'plugin.system.allowShutdown', group: '插件配置', label: '允许执行关机命令', type: 'bool' },
-  { key: 'plugin.system.rebootDelaySec', group: '插件配置', label: '系统重启延时（秒）', type: 'int', min: 0, max: 3600 },
-  { key: 'plugin.system.shutdownDelaySec', group: '插件配置', label: '关机延时（秒）', type: 'int', min: 0, max: 3600 }
+  {
+    key: 'plugin.system.rebootDelaySec', group: '插件配置', label: '系统重启延时（秒）', type: 'int', min: 1, max: 3600,
+    hint: '重启前留出的缓冲时间；最小 1 秒（终端插件把 0 视为「未设置」，下发 0 不会生效）'
+  },
+  {
+    key: 'plugin.system.shutdownDelaySec', group: '插件配置', label: '关机延时（秒）', type: 'int', min: 1, max: 3600,
+    hint: '关机前留出的缓冲时间；最小 1 秒（终端插件把 0 视为「未设置」，下发 0 不会生效）'
+  }
 ]
 
 export const CONFIG_KEY_MAP: Record<string, ConfigKeySpec> = Object.fromEntries(

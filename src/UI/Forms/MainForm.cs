@@ -41,6 +41,7 @@ namespace ThisDLL.UI.Forms
 
             InitializeComponent();
             Settings.Load();
+            ApplyWindowMaxSize();
             LoadWindowPosition();
             InitializeLogRefresh();
 
@@ -428,11 +429,52 @@ namespace ThisDLL.UI.Forms
         {
             if (Settings.WindowWidth > 0 && Settings.WindowHeight > 0)
             {
-                Width = Settings.WindowWidth;
-                Height = Settings.WindowHeight;
+                // 收敛到最大尺寸上限内（旧 settings.xml 里可能存着超过上限的历史尺寸）
+                var maxW = MaximumSize.Width > 0 ? MaximumSize.Width : int.MaxValue;
+                var maxH = MaximumSize.Height > 0 ? MaximumSize.Height : int.MaxValue;
+                Width = Math.Min(Settings.WindowWidth, maxW);
+                Height = Math.Min(Settings.WindowHeight, maxH);
                 Left = Settings.WindowX;
                 Top = Settings.WindowY;
             }
+        }
+
+        /// <summary>
+        /// 应用首页窗口的最大尺寸上限（Settings.WindowMaxWidth/Height）：
+        /// 同时约束「打开尺寸」「手动拖拽」「最大化」三种扩到全屏的路径。
+        /// </summary>
+        private void ApplyWindowMaxSize()
+        {
+            var max = TryResolveWindowMaxSize();
+            if (!max.HasValue)
+            {
+                Logger.Info("[MainForm] 未设置窗口最大尺寸上限（WindowMaxWidth/Height ≤ 0），首页窗口不限制");
+                return;
+            }
+
+            MaximumSize = max.Value;
+            if (Width > max.Value.Width) Width = max.Value.Width;
+            if (Height > max.Value.Height) Height = max.Value.Height;
+            Logger.Info($"[MainForm] 首页窗口最大尺寸上限已应用：{max.Value.Width}×{max.Value.Height}（settings.WindowMax={Settings.WindowMaxWidth}×{Settings.WindowMaxHeight}）");
+        }
+
+        /// <summary>
+        /// 解析窗口最大尺寸上限：Settings.WindowMaxWidth/Height 任一 ≤0 表示不限制（返回 null）；
+        /// 否则取上限与所在屏幕工作区的较小者，且不小于窗口最小尺寸（MaximumSize 必须 ≥ MinimumSize）。
+        /// </summary>
+        private System.Drawing.Size? TryResolveWindowMaxSize()
+        {
+            var w = Settings.WindowMaxWidth;
+            var h = Settings.WindowMaxHeight;
+            if (w <= 0 || h <= 0) return null;
+
+            var workArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, w, h);
+            w = Math.Min(w, workArea.Width);
+            h = Math.Min(h, workArea.Height);
+
+            w = Math.Max(w, MinimumSize.Width);
+            h = Math.Max(h, MinimumSize.Height);
+            return new System.Drawing.Size(w, h);
         }
 
         private void SaveWindowPosition()
@@ -574,7 +616,7 @@ namespace ThisDLL.UI.Forms
                 }
 
                 var url = $"http://localhost:{Settings.HttpPort}/?tab=settings";
-                _settingsWebViewForm = new WebViewForm("设置", url, Logger);
+                _settingsWebViewForm = new WebViewForm("设置", url, Logger, TryResolveWindowMaxSize());
                 _settingsWebViewForm.Show();
                 Logger.Info($"Opened settings via WebView: {url}");
             }

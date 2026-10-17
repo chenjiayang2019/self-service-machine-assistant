@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ keepalive: true , help: '终端设备运行状态总览，数据来自终端定时状态上报。'})
 import { deviceLabel, fmtTime } from '~/composables/useFormat'
 
 const { $api } = useNuxtApp()
@@ -18,7 +19,6 @@ const stats = computed(() => ({
 
 <template>
   <div>
-    <p class="page-sub">终端设备运行状态总览，数据来自终端定时状态上报。</p>
 
     <div class="stat-grid">
       <div class="stat"><div class="num">{{ stats.total }}</div><div class="label">注册终端</div></div>

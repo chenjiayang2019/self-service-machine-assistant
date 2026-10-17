@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "generatedFrom": "admin/server/utils/configSchema.ts",
+  "keys": [
+    {
+      "key": "reporting.enabled",
+      "group": "上报与显示",
+      "label": "状态上报开关",
+      "type": "bool"
+    },
+    {
+      "key": "reporting.intervalSec",
+      "group": "上报与显示",
+      "label": "上报周期（秒）",
+      "type": "int",
+      "min": 10,
+      "max": 3600
+    },
+    {
+      "key": "reporting.deviceName",
+      "group": "上报与显示",
+      "label": "终端显示名称",
+      "type": "string",
+      "maxLength": 64
+    },
+    {
+      "key": "upgrade.enabled",
+      "group": "远程升级",
+      "label": "远程升级开关",
+      "type": "bool"
+    },
+    {
+      "key": "upgrade.checkIntervalMin",
+      "group": "远程升级",
+      "label": "升级检测周期（分钟）",
+      "type": "int",
+      "min": 1,
+      "max": 1440
+    },
+    {
+      "key": "notification.showConnectionToast",
+      "group": "通知与安全",
+      "label": "连接状态右下角提示",
+      "type": "bool"
+    },
+    {
+      "key": "security.maxPasswordAttempts",
+      "group": "通知与安全",
+      "label": "密码最大尝试次数",
+      "type": "int",
+      "min": 1,
+      "max": 20
+    },
+    {
+      "key": "security.lockoutMinutes",
+      "group": "通知与安全",
+      "label": "密码锁定分钟数",
+      "type": "int",
+      "min": 1,
+      "max": 1440
+    },
+    {
+      "key": "plugin.nginx.enabled",
+      "group": "插件配置",
+      "label": "nginx 插件开关",
+      "type": "bool"
+    },
+    {
+      "key": "plugin.nginx.port",
+      "group": "插件配置",
+      "label": "nginx 监听端口",
+      "type": "int",
+      "min": 1,
+      "max": 65535
+    },
+    {
+      "key": "plugin.nginx.idleMinutes",
+      "group": "插件配置",
+      "label": "nginx 空闲阈值（分钟）",
+      "type": "int",
+      "min": 1,
+      "max": 1440
+    },
+    {
+      "key": "plugin.nginx.checkIntervalSec",
+      "group": "插件配置",
+      "label": "nginx 任务检测周期（秒）",
+      "type": "int",
+      "min": 5,
+      "max": 3600
+    },
+    {
+      "key": "plugin.nginx.autoReloadPage",
+      "group": "插件配置",
+      "label": "更新后自动刷新页面",
+      "type": "bool"
+    },
+    {
+      "key": "plugin.system.enabled",
+      "group": "插件配置",
+      "label": "系统管理插件开关",
+      "type": "bool"
+    },
+    {
+      "key": "plugin.system.idleMinutes",
+      "group": "插件配置",
+      "label": "系统管理空闲阈值（分钟）",
+      "type": "int",
+      "min": 1,
+      "max": 1440
+    },
+    {
+      "key": "plugin.system.checkIntervalSec",
+      "group": "插件配置",
+      "label": "系统任务检测周期（秒）",
+      "type": "int",
+      "min": 5,
+      "max": 3600
+    },
+    {
+      "key": "plugin.system.allowShutdown",
+      "group": "插件配置",
+      "label": "允许执行关机命令",
+      "type": "bool"
+    },
+    {
+      "key": "plugin.system.rebootDelaySec",
+      "group": "插件配置",
+      "label": "系统重启延时（秒）",
+      "type": "int",
+      "min": 1,
+      "max": 3600
+    },
+    {
+      "key": "plugin.system.shutdownDelaySec",
+      "group": "插件配置",
+      "label": "关机延时（秒）",
+      "type": "int",
+      "min": 1,
+      "max": 3600
+    }
+  ]
+}
