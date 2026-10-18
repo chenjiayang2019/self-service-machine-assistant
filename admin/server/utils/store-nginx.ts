@@ -30,7 +30,16 @@ export interface NginxTask {
 }
 
 export interface NginxTaskStats {
+  /** 范围内应执行该任务的终端数（按任务 scope 统计） */
+  targetDevices: number
+  /** 已有任意回执的终端数（拉到了并至少上报过一次） */
   reachedDevices: number
+  /**
+   * 应执行但**完全没有回执**的终端数 = target − reached。
+   * 这一项专门用来区分两种此前无法区分的情况：
+   *   「终端根本没拉到任务」 与 「拉到了但结果上报丢了」 —— 两者在旧看板上都表现为 0。
+   */
+  unreachedDevices: number
   successDevices: number
   failedDevices: number
   pendingDevices: number
@@ -73,6 +82,40 @@ export function createNginxTask(task: NginxTask): NginxTask {
   return task
 }
 
+/**
+ * 按任务 scope 统计「应执行该任务的终端数」。
+ *
+ * 口径与 findNginxTaskForDevice 保持一致（all / deviceIds / groups 三种），
+ * 否则看板上的「未回执」会和「终端到底会不会拉到」对不上。
+ */
+function countNginxTargets(taskId: string): number {
+  const row = db.prepare('SELECT * FROM nginx_tasks WHERE id = ?').get(taskId) as any
+  if (!row) return 0
+
+  const count = (sql: string, ...args: any[]) =>
+    Number((db.prepare(sql).get(...args) as any)?.c ?? 0)
+
+  if (row.scope_type === 'all') {
+    return count('SELECT COUNT(*) c FROM devices')
+  }
+
+  if (row.scope_type === 'deviceIds') {
+    const ids: string[] = row.scope_device_ids ? JSON.parse(row.scope_device_ids) : []
+    if (!ids.length) return 0
+    const placeholders = ids.map(() => '?').join(',')
+    return count(`SELECT COUNT(*) c FROM devices WHERE device_id IN (${placeholders})`, ...ids)
+  }
+
+  if (row.scope_type === 'groups') {
+    const groups: string[] = row.scope_groups ? JSON.parse(row.scope_groups) : []
+    if (!groups.length) return 0
+    const placeholders = groups.map(() => '?').join(',')
+    return count(`SELECT COUNT(*) c FROM devices WHERE group_name IN (${placeholders})`, ...groups)
+  }
+
+  return 0
+}
+
 function computeNginxTaskStats(taskId: string): NginxTaskStats {
   const rows = db.prepare(`
     SELECT result FROM nginx_reports
@@ -89,8 +132,12 @@ function computeNginxTaskStats(taskId: string): NginxTaskStats {
     else if (r.result === 'fail') failedDevices++
     else pendingDevices++
   }
+
+  const targetDevices = countNginxTargets(taskId)
   return {
+    targetDevices,
     reachedDevices: rows.length,
+    unreachedDevices: Math.max(0, targetDevices - rows.length),
     successDevices,
     failedDevices,
     pendingDevices

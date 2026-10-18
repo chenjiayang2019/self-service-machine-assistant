@@ -223,7 +223,7 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
           <thead>
             <tr>
               <th>任务</th><th>类型</th><th>动作</th><th>范围</th>
-              <th>触达</th><th>成功</th><th>失败</th><th>状态</th><th>时间</th><th></th>
+              <th>触达</th><th>未回执</th><th>成功</th><th>失败</th><th>状态</th><th>时间</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -234,7 +234,14 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
               <td class="muted">
                 {{ t.scope.type === 'all' ? '全部终端' : t.scope.type === 'deviceIds' ? `指定 ${t.scope.deviceIds?.length ?? 0} 台` : `分组(${t.scope.groups?.join('/') ?? ''})` }}
               </td>
-              <td><button class="link-num" @click="openTaskDetail(t, 'reached')">{{ t.stats.reachedDevices }}</button></td>
+              <td><button class="link-num" @click="openTaskDetail(t, 'reached')">{{ t.stats.reachedDevices }}<span v-if="t.stats.targetDevices" class="muted" style="font-size:11px">/{{ t.stats.targetDevices }}</span></button></td>
+              <td>
+                <span v-if="t.stats.unreachedDevices > 0" style="color: var(--warn); font-weight: 600"
+                      :title="`应达 ${t.stats.targetDevices} 台，其中 ${t.stats.unreachedDevices} 台完全没有回执（可能没拉到，或上报丢失）`">
+                  {{ t.stats.unreachedDevices }}
+                </span>
+                <span v-else class="muted">0</span>
+              </td>
               <td><button class="link-num" style="color: var(--ok)" @click="openTaskDetail(t, 'success')">{{ t.stats.successDevices }}</button></td>
               <td><button class="link-num" style="color: var(--err)" @click="openTaskDetail(t, 'failed')">{{ t.stats.failedDevices }}</button></td>
               <td><span class="badge" :class="t.status === 'active' ? 'info' : 'off'">{{ t.status === 'active' ? '进行中' : '已取消' }}</span></td>

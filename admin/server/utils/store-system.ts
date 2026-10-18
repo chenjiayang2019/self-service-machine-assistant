@@ -26,7 +26,12 @@ export interface SystemTask {
 }
 
 export interface SystemTaskStats {
+  /** 范围内应执行该任务的终端数 */
+  targetDevices: number
+  /** 已有任意回执的终端数 */
   reachedDevices: number
+  /** 应执行但完全没有回执的终端数（区分「没拉到」与「拉了但上报丢失」） */
+  unreachedDevices: number
   successDevices: number
   failedDevices: number
   pendingDevices: number
@@ -70,6 +75,32 @@ export function createSystemTask(task: SystemTask): SystemTask {
 }
 
 /** 统计口径同 nginx：每台设备按其最新一条上报判定结果（success / fail / 其余为进行中） */
+/** 按任务 scope 统计应执行的终端数（口径与 findSystemTaskForDevice 一致） */
+function countSystemTargets(taskId: string): number {
+  const row = db.prepare('SELECT * FROM system_tasks WHERE id = ?').get(taskId) as any
+  if (!row) return 0
+
+  const count = (sql: string, ...args: any[]) =>
+    Number((db.prepare(sql).get(...args) as any)?.c ?? 0)
+
+  if (row.scope_type === 'all') {
+    return count('SELECT COUNT(*) c FROM devices')
+  }
+  if (row.scope_type === 'deviceIds') {
+    const ids: string[] = row.scope_device_ids ? JSON.parse(row.scope_device_ids) : []
+    if (!ids.length) return 0
+    const placeholders = ids.map(() => '?').join(',')
+    return count(`SELECT COUNT(*) c FROM devices WHERE device_id IN (${placeholders})`, ...ids)
+  }
+  if (row.scope_type === 'groups') {
+    const groups: string[] = row.scope_groups ? JSON.parse(row.scope_groups) : []
+    if (!groups.length) return 0
+    const placeholders = groups.map(() => '?').join(',')
+    return count(`SELECT COUNT(*) c FROM devices WHERE group_name IN (${placeholders})`, ...groups)
+  }
+  return 0
+}
+
 function computeSystemTaskStats(taskId: string): SystemTaskStats {
   const rows = db.prepare(`
     SELECT result FROM system_reports
@@ -86,8 +117,12 @@ function computeSystemTaskStats(taskId: string): SystemTaskStats {
     else if (r.result === 'fail') failedDevices++
     else pendingDevices++
   }
+
+  const targetDevices = countSystemTargets(taskId)
   return {
+    targetDevices,
     reachedDevices: rows.length,
+    unreachedDevices: Math.max(0, targetDevices - rows.length),
     successDevices,
     failedDevices,
     pendingDevices
