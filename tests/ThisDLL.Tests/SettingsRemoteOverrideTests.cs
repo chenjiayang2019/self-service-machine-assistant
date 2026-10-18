@@ -90,5 +90,50 @@ namespace ThisDLL.Tests
             Assert.True(settings.TryGetEffective("reporting.intervalSec", out var effective));
             Assert.Equal(baseline, effective);
         }
+
+        /// <summary>
+        /// XML 往返：Settings 拆成 POCO + SettingsStore + RemoteOverrideRegistry 之后，
+        /// 序列化形状必须没变（XmlSerializer 只认 public 可读写属性，容易在重构中被悄悄破坏）。
+        /// </summary>
+        [Fact]
+        public void Save与Load_往返保持配置值()
+        {
+            lock (PersistenceLock)
+            {
+                var path = Path.Combine(AppContext.BaseDirectory, "settings.xml");
+                try
+                {
+                    var original = new Settings
+                    {
+                        HttpPort = 18080,
+                        ApiKey = "round-trip-key",
+                        IsKioskMode = true,
+                        KioskAddress = "http://example.test/kiosk"
+                    };
+                    original.Reporting.IntervalSec = 77;
+                    original.Upgrade.CheckIntervalMin = 45;
+                    original.DeviceTypes = new List<string> { "摄像头" };
+
+                    original.Save();
+
+                    var loaded = new Settings();
+                    loaded.Load();
+
+                    Assert.Equal(18080, loaded.HttpPort);
+                    Assert.Equal("round-trip-key", loaded.ApiKey);
+                    Assert.True(loaded.IsKioskMode);
+                    Assert.Equal("http://example.test/kiosk", loaded.KioskAddress);
+                    Assert.Equal(77, loaded.Reporting.IntervalSec);
+                    Assert.Equal(45, loaded.Upgrade.CheckIntervalMin);
+                    Assert.Single(loaded.DeviceTypes);
+                }
+                finally
+                {
+                    try { if (File.Exists(path)) File.Delete(path); } catch { /* 清理失败不影响结论 */ }
+                }
+            }
+        }
+
+        private static readonly object PersistenceLock = new();
     }
 }

@@ -112,293 +112,43 @@ namespace ThisDLL.Core.Services
         public SecuritySettings Security { get; set; } = new SecuritySettings();
         public NotificationSettings Notification { get; set; } = new NotificationSettings();
         public RemoteConfigSettings RemoteConfig { get; set; } = new RemoteConfigSettings();
+        // ---------- 持久化与自启（实现见 Settings/SettingsStore.cs） ----------
 
-        public void Load()
+        public void Load() => SettingsStore.LoadInto(this);
+        public void Save() => SettingsStore.SaveFrom(this);
+        public void SetAutoStart(bool enable) => SettingsStore.SetAutoStart(this, enable);
+
+        // ---------- 远端下发覆盖（实现见 Settings/RemoteOverrideRegistry.cs） ----------
+
+        private readonly RemoteOverrideRegistry _remoteOverrides;
+
+        public Settings()
         {
-            try
-            {
-                var path = ResolveSettingsPath();
-                if (File.Exists(path))
-                {
-                    var serializer = new XmlSerializer(typeof(Settings));
-                    using var reader = new StreamReader(path);
-                    var loadedSettings = (Settings)serializer.Deserialize(reader);
-                    HttpPort = loadedSettings.HttpPort;
-                    EnableCors = loadedSettings.EnableCors;
-                    ApiKey = loadedSettings.ApiKey;
-                    // 终端→控制中心 的共享密钥：旧版 settings.xml 缺失时保留默认（空 = 不发送）
-                    TerminalApiKey = loadedSettings.TerminalApiKey ?? "";
-                    AutoStart = loadedSettings.AutoStart;
-                    AutoOpenBrowser = loadedSettings.AutoOpenBrowser;
-                    WindowWidth = loadedSettings.WindowWidth;
-                    WindowHeight = loadedSettings.WindowHeight;
-                    WindowX = loadedSettings.WindowX;
-                    WindowY = loadedSettings.WindowY;
-                    // 窗口最大尺寸上限：旧版 settings.xml 缺失（或为 0）时保留默认 1280×800
-                    if (loadedSettings.WindowMaxWidth > 0) WindowMaxWidth = loadedSettings.WindowMaxWidth;
-                    if (loadedSettings.WindowMaxHeight > 0) WindowMaxHeight = loadedSettings.WindowMaxHeight;
-                    if (loadedSettings.DeviceTypes != null && loadedSettings.DeviceTypes.Count > 0)
-                    {
-                        DeviceTypes = loadedSettings.DeviceTypes.Distinct().ToList();
-                    }
-                    IsKioskMode = loadedSettings.IsKioskMode;
-                    KioskAddress = loadedSettings.KioskAddress ?? "";
-                    if (!string.IsNullOrWhiteSpace(loadedSettings.CameraEngine))
-                    {
-                        CameraEngine = loadedSettings.CameraEngine;
-                    }
-                    // 新增配置段：旧版 settings.xml 缺失时保留默认值
-                    ServerConfig = loadedSettings.ServerConfig ?? ServerConfig;
-                    Reporting = loadedSettings.Reporting ?? Reporting;
-                    Upgrade = loadedSettings.Upgrade ?? Upgrade;
-                    Security = loadedSettings.Security ?? Security;
-                    Notification = loadedSettings.Notification ?? Notification;
-                    RemoteConfig = loadedSettings.RemoteConfig ?? RemoteConfig;
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error loading settings: {ex.Message}");
-            }
+            _remoteOverrides = new RemoteOverrideRegistry(this);
         }
 
-        // ---------- 远程配置覆盖（仅内存生效，不写盘） ----------
-
-        private sealed class RemoteOverrideEntry
-        {
-            /// <summary>控制中心下发的值（运行期以此为准）</summary>
-            public object Remote;
-            /// <summary>本地基线值（首次接管时记录，用于回落与「没有的走本地」）</summary>
-            public object LocalBaseline;
-        }
-
-        // private 字段不会被 XmlSerializer 序列化
-        private readonly Dictionary<string, RemoteOverrideEntry> _remoteOverrides = new();
-        private readonly object _remoteLock = new();
+        /// <summary>供 SettingsStore 写盘时临时回落基线</summary>
+        internal RemoteOverrideRegistry RemoteOverrides => _remoteOverrides;
 
         /// <summary>当前被控制中心接管的配置键（供状态展示/排查）</summary>
-        public IReadOnlyList<string> RemoteManagedKeys
-        {
-            get { lock (_remoteLock) return _remoteOverrides.Keys.ToList(); }
-        }
+        public IReadOnlyList<string> RemoteManagedKeys => _remoteOverrides.ManagedKeys;
 
         /// <summary>
         /// 应用一批远程配置（仅内存生效）。未出现在本次 items 中的受管键按本地基线回落，
         /// 从而满足「控制中心没有的走本地」。返回实际生效的键数。
         /// </summary>
-        public int ApplyRemoteBatch(IDictionary<string, object> items)
-        {
-            var applied = 0;
-            lock (_remoteLock)
-            {
-                if (items != null)
-                {
-                    foreach (var kv in items)
-                    {
-                        if (!TryReadField(kv.Key, out var current)) continue; // 不支持远程管理的键
-                        if (!_remoteOverrides.TryGetValue(kv.Key, out var entry))
-                        {
-                            entry = new RemoteOverrideEntry { LocalBaseline = current };
-                            _remoteOverrides[kv.Key] = entry;
-                        }
-                        entry.Remote = kv.Value;
-                        TryWriteField(kv.Key, kv.Value);
-                        applied++;
-                    }
-                }
-
-                // 本轮未下发的受管键 → 回退本地基线
-                var stale = _remoteOverrides.Keys
-                    .Where(k => items == null || !items.ContainsKey(k))
-                    .ToList();
-                foreach (var key in stale)
-                {
-                    TryWriteField(key, _remoteOverrides[key].LocalBaseline);
-                    _remoteOverrides.Remove(key);
-                }
-            }
-            return applied;
-        }
+        public int ApplyRemoteBatch(IDictionary<string, object> items) => _remoteOverrides.ApplyBatch(items);
 
         /// <summary>清除全部远程覆盖并按本地基线还原</summary>
-        public void RevertRemoteAll()
-        {
-            lock (_remoteLock)
-            {
-                foreach (var kv in _remoteOverrides)
-                {
-                    TryWriteField(kv.Key, kv.Value.LocalBaseline);
-                }
-                _remoteOverrides.Clear();
-            }
-        }
+        public void RevertRemoteAll() => _remoteOverrides.RevertAll();
 
-        /// <summary>
-        /// 当前被控制中心接管的主程序配置项快照（键 → 生效的远端值），
-        /// 供本机管理页「连接配置 → 终端配置」展示；未被接管的键不会出现。
-        /// </summary>
-        public Dictionary<string, object> GetRemoteAppliedSnapshot()
-        {
-            lock (_remoteLock)
-            {
-                return _remoteOverrides.ToDictionary(
-                    kv => kv.Key,
-                    kv => kv.Value.Remote,
-                    StringComparer.Ordinal);
-            }
-        }
+        /// <summary>当前被接管的配置项快照（键 → 生效的远端值）</summary>
+        public Dictionary<string, object> GetRemoteAppliedSnapshot() => _remoteOverrides.GetSnapshot();
 
-        /// <summary>公开访问：读取受管键的**当前生效值**（远程优先）；不支持远程管理的键返回 false</summary>
-        public bool TryGetEffective(string key, out object value) => TryReadField(key, out value);
+        /// <summary>读取受管键的当前生效值（远程优先）；不支持的键返回 false</summary>
+        public bool TryGetEffective(string key, out object value) => _remoteOverrides.TryGetEffective(key, out value);
 
-        /// <summary>公开访问：该键的**本地基线**（未被控制中心接管时为 null），供本机管理页对照展示</summary>
-        public object GetRemoteLocalBaseline(string key)
-        {
-            lock (_remoteLock)
-            {
-                return _remoteOverrides.TryGetValue(key, out var entry) ? entry.LocalBaseline : null;
-            }
-        }
-
-        /// <summary>读取受管键对应的本地字段当前值；key 不支持远程管理时返回 false</summary>
-        private bool TryReadField(string key, out object value)
-        {
-            switch (key)
-            {
-                case "reporting.enabled": value = Reporting?.Enabled ?? false; return true;
-                case "reporting.intervalSec": value = Reporting?.IntervalSec ?? 60; return true;
-                case "reporting.deviceName": value = Reporting?.DeviceName ?? ""; return true;
-                case "upgrade.enabled": value = Upgrade?.Enabled ?? false; return true;
-                case "upgrade.checkIntervalMin": value = Upgrade?.CheckIntervalMin ?? 30; return true;
-                case "notification.showConnectionToast": value = Notification?.ShowConnectionToast ?? true; return true;
-                case "security.maxPasswordAttempts": value = Security?.MaxPasswordAttempts ?? 5; return true;
-                case "security.lockoutMinutes": value = Security?.LockoutMinutes ?? 10; return true;
-                default: value = null; return false;
-            }
-        }
-
-        /// <summary>写入受管键对应的本地字段；值类型不匹配或 key 不支持时返回 false（保持原值）</summary>
-        private bool TryWriteField(string key, object value)
-        {
-            switch (key)
-            {
-                case "reporting.enabled":
-                    if (value is not bool re) return false;
-                    Reporting ??= new ReportingSettings();
-                    Reporting.Enabled = re;
-                    return true;
-                case "reporting.intervalSec":
-                    if (value is not int ri) return false;
-                    Reporting ??= new ReportingSettings();
-                    Reporting.IntervalSec = ri;
-                    return true;
-                case "reporting.deviceName":
-                    if (value is not string rd) return false;
-                    Reporting ??= new ReportingSettings();
-                    Reporting.DeviceName = rd;
-                    return true;
-                case "upgrade.enabled":
-                    if (value is not bool ue) return false;
-                    Upgrade ??= new UpgradeSettings();
-                    Upgrade.Enabled = ue;
-                    return true;
-                case "upgrade.checkIntervalMin":
-                    if (value is not int uc) return false;
-                    Upgrade ??= new UpgradeSettings();
-                    Upgrade.CheckIntervalMin = uc;
-                    return true;
-                case "notification.showConnectionToast":
-                    if (value is not bool nt) return false;
-                    Notification ??= new NotificationSettings();
-                    Notification.ShowConnectionToast = nt;
-                    return true;
-                case "security.maxPasswordAttempts":
-                    if (value is not int sp) return false;
-                    Security ??= new SecuritySettings();
-                    Security.MaxPasswordAttempts = sp;
-                    return true;
-                case "security.lockoutMinutes":
-                    if (value is not int sl) return false;
-                    Security ??= new SecuritySettings();
-                    Security.LockoutMinutes = sl;
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
-        public void Save()
-        {
-            try
-            {
-                // 保存前对 DeviceTypes 去重
-                DeviceTypes = DeviceTypes?.Distinct().ToList() ?? new List<string> { "摄像头", "指纹识别器" };
-
-                // 受管键：本机改动记为新的本地基线，写盘时回落基线值，避免把控制中心的值写进本地配置文件
-                var hasRemote = false;
-                lock (_remoteLock)
-                {
-                    if (_remoteOverrides.Count > 0)
-                    {
-                        hasRemote = true;
-                        foreach (var kv in _remoteOverrides)
-                        {
-                            if (TryReadField(kv.Key, out var current) && !Equals(current, kv.Value.Remote))
-                            {
-                                kv.Value.LocalBaseline = current;
-                                Console.WriteLine($"[RemoteConfig] 本机修改了受管键 {kv.Key}（运行期仍以控制中心为准，本地基线已更新）");
-                            }
-                            TryWriteField(kv.Key, kv.Value.LocalBaseline);
-                        }
-                    }
-                }
-
-                try
-                {
-                    var serializer = new XmlSerializer(typeof(Settings));
-                    using var writer = new StreamWriter(ResolveSettingsPath());
-                    serializer.Serialize(writer, this);
-                }
-                finally
-                {
-                    if (hasRemote)
-                    {
-                        lock (_remoteLock)
-                        {
-                            foreach (var kv in _remoteOverrides)
-                            {
-                                TryWriteField(kv.Key, kv.Value.Remote);
-                            }
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error saving settings: {ex.Message}");
-            }
-        }
-
-        public void SetAutoStart(bool enable)
-        {
-            AutoStart = enable;
-            try
-            {
-                var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
-                    "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run", true);
-                if (enable)
-                {
-                    key?.SetValue("ThisDLL", Environment.ProcessPath);
-                }
-                else
-                {
-                    key?.DeleteValue("ThisDLL", false);
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error setting auto start: {ex.Message}");
-            }
-        }
+        /// <summary>该键的本地基线（未被接管时为 null）</summary>
+        public object GetRemoteLocalBaseline(string key) => _remoteOverrides.GetLocalBaseline(key);
     }
 }
