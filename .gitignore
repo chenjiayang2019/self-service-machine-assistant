@@ -26,13 +26,15 @@ admin/data/
 admin/dist/
 
 # Terminal runtime logs (repo-root runs)
-logs/
+# 必须加前导斜杠！否则 `logs/` 会匹配任意层级同名目录（Windows 下大小写不敏感），
+# 把 src/**/Logs/、admin/**/logs/ 这些**正经源码目录**一起吞掉（已踩过一次）。
+/logs/
 
 # build_run.bat 的发布产物目录（构建生成，不入库）
-publish/
+/publish/
 
 # Terminal runtime assets (上传的滤镜图片等，运行期生成，不入库)
-runtime/
+/runtime/
 
 # Camera plugin build/deployment outputs (plugin projects output beside manifest)
 plugins/cameras/*/*.dll
