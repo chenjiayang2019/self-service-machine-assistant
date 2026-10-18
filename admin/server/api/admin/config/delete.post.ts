@@ -1,8 +1,5 @@
+import { fail } from '../../../utils/http-error'
 import { deleteConfig } from '../../../utils/store'
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 删除一条终端配置项：删除后终端回退为「全局默认（若有）> 本地配置」。
 // 删除后配置版本号自增，终端在下一次拉取时生效。

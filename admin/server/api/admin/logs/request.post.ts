@@ -1,12 +1,9 @@
+import { fail } from '../../../utils/http-error'
 import { createLogTask, getLogTask } from '../../../utils/store'
 
 const KINDS = new Set(['inventory', 'file'])
 // 与终端侧 LogCatalog.NameRegex 同规则：纯文件名、无路径分隔符（终端还会再做一次白名单校验）
 const SAFE_NAME = /^[^\\/:*?"<>|]{1,128}$/
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 后台发起日志采集任务：kind=inventory 列清单，kind=file 取指定文件（终端在下一个轮询周期执行并上传）
 export default defineEventHandler(async (event) => {

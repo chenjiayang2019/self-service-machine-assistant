@@ -1,9 +1,6 @@
+import { fail } from '../../../utils/http-error'
 import { validateValue } from '../../../utils/configSchema'
 import { setConfig } from '../../../utils/store'
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 写入一条终端配置项：scope=global 写入全局默认值，scope=device 写入该设备的覆盖项。
 // 写入后配置版本号自增，终端在下一次拉取时生效。

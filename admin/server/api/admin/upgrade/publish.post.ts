@@ -1,8 +1,5 @@
+import { fail } from '../../../utils/http-error'
 import { compareSemver, createTask, isValidSemver, type UpgradeTask } from '../../../utils/store'
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 发布升级任务：版本号 / 升级范围 / 升级时间窗
 export default defineEventHandler(async (event) => {

@@ -1,8 +1,5 @@
+import { fail } from '../../../utils/http-error'
 import { updateDeviceGroup } from '../../../utils/store'
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 设置单台设备的分组（groups 升级范围的写入口）
 export default defineEventHandler(async (event) => {

@@ -1,8 +1,5 @@
+import { fail } from '../../../../utils/http-error'
 import { cancelSystemTask } from '../../../../utils/store'
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 取消系统管理任务：终端不再拉取该任务（防止失败任务被无限重试）
 export default defineEventHandler(async (event) => {

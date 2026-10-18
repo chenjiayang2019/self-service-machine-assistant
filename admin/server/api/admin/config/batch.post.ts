@@ -1,9 +1,6 @@
+import { fail } from '../../../utils/http-error'
 import { validateValue } from '../../../utils/configSchema'
 import { setConfigBatch } from '../../../utils/store'
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 「总的下发」：一次提交整张表单（多条配置项）。
 // 校验采用「全通过才写入」策略：任一项非法则整体拒绝，避免出现半套配置；

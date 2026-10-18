@@ -1,8 +1,5 @@
+import { fail } from '../../../utils/http-error'
 import { bulkSetGroup } from '../../../utils/store'
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 批量设置分组（设备列表页勾选后一键归入/移出某分组）
 export default defineEventHandler(async (event) => {

@@ -1,10 +1,7 @@
+import { fail } from '../../../utils/http-error'
 import { createNginxTask, type NginxTask } from '../../../utils/store'
 
 const ACTIONS = ['reload', 'restart', 'start', 'stop'] as const
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 发布 nginx 控制命令任务：reload（热加载）/ restart（重启）/ start / stop
 export default defineEventHandler(async (event) => {

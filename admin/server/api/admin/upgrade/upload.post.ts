@@ -1,13 +1,10 @@
+import { fail } from '../../../utils/http-error'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getPackageDir } from '../../../utils/store'
 
 const MAX_PACKAGE_SIZE = 512 * 1024 * 1024
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 校验 ZIP 结构：本地文件头（PK\x03\x04）与中央目录尾记录（PK\x05\x06）齐备
 function looksLikeZip(buf: Buffer): boolean {

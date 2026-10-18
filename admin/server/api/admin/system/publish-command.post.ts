@@ -1,10 +1,7 @@
+import { fail } from '../../../utils/http-error'
 import { createSystemTask, type SystemTask } from '../../../utils/store'
 
 const ACTIONS = ['restart-program', 'reboot', 'shutdown'] as const
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 发布系统命令任务：restart-program（重启自助机程序）/ reboot（系统重启）/ shutdown（关机）
 // 命令仅在终端空闲时执行，不支持强制（force 恒为 false）。

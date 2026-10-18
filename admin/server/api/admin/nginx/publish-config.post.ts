@@ -1,10 +1,7 @@
+import { fail } from '../../../utils/http-error'
 import { createNginxTask, saveNginxConfig, type NginxTask } from '../../../utils/store'
 
 const MAX_CONFIG_SIZE = 512 * 1024
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 发布 nginx 配置任务：保存配置快照（供可视化编辑基线），创建 config 类型任务
 export default defineEventHandler(async (event) => {

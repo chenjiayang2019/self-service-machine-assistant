@@ -1,3 +1,4 @@
+import { fail } from '../../../utils/http-error'
 import {
   compareSemver,
   computePackageManifest,
@@ -8,10 +9,6 @@ import {
   saveNginxManifest,
   type NginxTask
 } from '../../../utils/store'
-
-function fail(statusCode: number, message: string) {
-  return createError({ statusCode, statusMessage: message, data: { code: statusCode, message } })
-}
 
 // 发布 web 升级任务：记录前端包清单（供下次差异化分析基准），创建 web 类型任务
 export default defineEventHandler(async (event) => {
