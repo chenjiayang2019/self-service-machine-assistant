@@ -282,24 +282,6 @@ namespace ThisDLL.Infrastructure.Http.Routing
             return buffer.ToArray();
         }
 
-        /// <summary>查询串取值（大小写不敏感）</summary>
-        private static string GetQueryValue(string query, string key)
-        {
-            if (string.IsNullOrEmpty(query)) return null;
-
-            foreach (var pair in query.TrimStart('?').Split('&'))
-            {
-                var index = pair.IndexOf('=');
-                if (index <= 0) continue;
-                if (string.Equals(pair.Substring(0, index), key, StringComparison.OrdinalIgnoreCase))
-                {
-                    return pair.Substring(index + 1);
-                }
-            }
-
-            return null;
-        }
-
         /// <summary>按魔数判定图片类型（上传与预览共用）</summary>
         private static string DetectImageContentType(byte[] bytes)
         {

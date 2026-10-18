@@ -104,6 +104,25 @@ namespace ThisDLL.Infrastructure.Http.Routing
             => SendJsonResponseAsync(context, HttpStatusCode.InternalServerError,
                 new { status = "error", message = "Internal server error" });
 
+
+        /// <summary>查询串取值（大小写不敏感）；key 不存在返回 null</summary>
+        protected static string GetQueryValue(string query, string key)
+        {
+            if (string.IsNullOrEmpty(query)) return null;
+
+            foreach (var pair in query.TrimStart('?').Split('&'))
+            {
+                var index = pair.IndexOf('=');
+                if (index <= 0) continue;
+                if (string.Equals(pair.Substring(0, index), key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return pair.Substring(index + 1);
+                }
+            }
+
+            return null;
+        }
+
         protected Task SendMethodNotAllowedAsync(HttpListenerContext context)
             => SendJsonResponseAsync(context, HttpStatusCode.MethodNotAllowed,
                 new { status = "error", message = "Method not allowed" });

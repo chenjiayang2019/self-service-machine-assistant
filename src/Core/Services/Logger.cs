@@ -161,22 +161,34 @@ namespace ThisDLL.Core.Services
             Log(LogLevel.Debug, message);
         }
 
-        public List<string> GetRecentLogs(int count = 100, LogLevel? level = null)
+        /// <summary>
+        /// 取最近的日志行（可按级别与分类过滤，取**过滤后**的最后 count 行）。
+        /// 分类 = 行内 level 之后那个方括号段，如 "[ts] [Debug] [NginxTaskService] ..." 里的 NginxTaskService；
+        /// 这是全仓约定俗成的分类写法，过滤按 "] [分类" 前缀匹配（忽略大小写），
+        /// 避免把消息正文里恰好出现的同名文本也算进来。
+        /// </summary>
+        public List<string> GetRecentLogs(int count = 100, LogLevel? level = null, string category = null)
         {
             var logs = new List<string>();
             try
             {
                 if (!File.Exists(_currentLogFile)) return logs;
-                
+
                 var lines = File.ReadAllLines(_currentLogFile);
                 var filtered = lines.AsEnumerable();
-                
+
                 if (level.HasValue)
                 {
                     var levelStr = $"[{level}]";
                     filtered = lines.Where(l => l.Contains(levelStr));
                 }
-                
+
+                if (!string.IsNullOrWhiteSpace(category))
+                {
+                    var token = $"] [{category.Trim()}";
+                    filtered = filtered.Where(l => l.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0);
+                }
+
                 logs = filtered.TakeLast(count).ToList();
             }
             catch { }

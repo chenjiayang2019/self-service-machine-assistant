@@ -136,8 +136,10 @@ namespace ThisDLL.Infrastructure.Http.Routing
             }
 
             var count = GetCountFromQuery(context.Request.Url.Query, DefaultLogCount);
-            var logs = Logger.GetRecentLogs(count);
-            await SendJsonResponseAsync(context, HttpStatusCode.OK, new { status = "success", count = logs.Count, data = logs });
+            // ?category=NginxTaskService —— 按日志行里的 [分类] 段过滤，排障时不必在混合日志里肉眼翻
+            var category = GetQueryValue(context.Request.Url.Query, "category");
+            var logs = Logger.GetRecentLogs(count, category: category);
+            await SendJsonResponseAsync(context, HttpStatusCode.OK, new { status = "success", count = logs.Count, category = category ?? "", data = logs });
         }
 
         private async Task HandleSystemErrorsRequestAsync(HttpListenerContext context, string path)
