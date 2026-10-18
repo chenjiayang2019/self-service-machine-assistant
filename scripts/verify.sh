@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# ============================================================================
+# 自助机助手 —— 提交前 / CI 基础校验
+#
+# 用法：
+#   scripts/verify.sh              # 全量：源码审计 + 密钥审计 + 终端构建 + 控制中心构建
+#   scripts/verify.sh --fast       # 仅审计（约 1 秒），供 pre-push 钩子调用
+#   scripts/verify.sh --no-admin   # 跳过控制中心构建（没装 node_modules 时用）
+#
+# 退出码：0 通过 / 1 有问题 / 2 环境缺失
+#
+# 存在理由（都是踩过的坑）：
+#   1. .gitignore 的 `logs/` 在 core.ignorecase=true 下连 src/Infrastructure/Logs/ 一起吞掉，
+#      7 个源码文件静默未入库，推送了编译不过的 HEAD；
+#   2. 手写 <Compile Include> 列表 glob 匹配 0 个文件时不报错，新增目录会静默丢源码；
+#   3. 控制中心 admin/data 下有 SQLite 库与 admin-token，误提交即泄漏凭据。
+# ============================================================================
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 2
+
+FAST=0
+SKIP_ADMIN=0
+for arg in "$@"; do
+  case "$arg" in
+    --fast)     FAST=1 ;;
+    --no-admin) SKIP_ADMIN=1 ;;
+    -h|--help)  sed -n '2,20p' "$0"; exit 0 ;;
+    *)          echo "未知参数: $arg（可用 --fast / --no-admin）"; exit 2 ;;
+  esac
+done
+
+FAIL=0
+WARN=0
+pass() { echo "  [OK]   $1"; }
+warn() { echo "  [WARN] $1"; WARN=$((WARN + 1)); }
+fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); }
+
+if ! git rev-parse --git-dir >/dev/null 2>&1; then
+  echo "不在 git 仓库内，无法审计"; exit 2
+fi
+
+# ---------------------------------------------------------------- 1. 源码覆盖
+echo ""
+echo "[1/4] 源码覆盖审计：有没有被 .gitignore 静默吞掉的源码"
+
+IGNORED_SRC=$(git ls-files --others --ignored --exclude-standard -- src plugins tools 2>/dev/null \
+  | grep -E '\.cs$' | grep -vE '/(obj|bin)/' || true)
+
+if [ -n "$IGNORED_SRC" ]; then
+  fail "以下源码被 .gitignore 忽略，永远不会入库："
+  echo "$IGNORED_SRC" | sed 's/^/           /'
+  echo "         排查：git check-ignore -v <文件>；修 .gitignore 时记得给目录规则加前导斜杠"
+else
+  pass "未被忽略的 .cs 均已纳入版本管理"
+fi
+
+# 未被跟踪但也没被忽略 = 可能是忘了 add（只提示，不阻断）
+UNTRACKED_SRC=$(git ls-files --others --exclude-standard -- src plugins tools 2>/dev/null \
+  | grep -E '\.cs$' | grep -vE '/(obj|bin)/' || true)
+if [ -n "$UNTRACKED_SRC" ]; then
+  warn "以下源码未跟踪（未 add，本次推送不会包含）："
+  echo "$UNTRACKED_SRC" | sed 's/^/           /'
+fi
+
+# ---------------------------------------------------------------- 2. 密钥与数据
+echo ""
+echo "[2/4] 凭据与运行期数据审计：不该入库的文件有没有被跟踪"
+
+SENSITIVE=$(git ls-files 2>/dev/null | grep -E '(\.db$|\.db-wal$|\.db-shm$|^admin/data/|\.pfx$|\.snk$|(^|/)id_rsa)' || true)
+if [ -n "$SENSITIVE" ]; then
+  fail "以下文件已被 git 跟踪，应立即移出版本库（git rm --cached）并轮换凭据："
+  echo "$SENSITIVE" | sed 's/^/           /'
+else
+  pass "无数据库 / 私钥 / 令牌文件入库"
+fi
+
+if [ -f settings.xml ]; then
+  API_KEY=$(grep -o '<ApiKey>[^<]*</ApiKey>' settings.xml 2>/dev/null | sed 's/<[^>]*>//g' | head -1)
+  if [ -n "$API_KEY" ] && [ "$API_KEY" != "default-api-key" ]; then
+    warn "settings.xml 中的 ApiKey 不是默认值，确认这不是现场真实密钥"
+  fi
+fi
+
+# ---------------------------------------------------------------- 3. 终端构建
+echo ""
+if [ "$FAST" -eq 1 ]; then
+  echo "[3/4] 终端构建：--fast 模式跳过"
+  echo "[4/4] 控制中心构建：--fast 模式跳过"
+else
+  echo "[3/4] 终端构建（dotnet build -c Release）"
+  if ! command -v dotnet >/dev/null 2>&1; then
+    fail "未找到 dotnet，无法构建（跳过时无法发现编译错误）"
+  else
+    if OUT=$(dotnet build ThisDLL.csproj -c Release -nologo -v:m 2>&1); then
+      pass "构建通过（0 error）"
+    else
+      fail "构建失败："
+      echo "$OUT" | grep -E "error|错误" | head -15 | sed 's/^/           /'
+    fi
+  fi
+
+  # ------------------------------------------------------------- 4. 控制中心
+  echo ""
+  echo "[4/4] 控制中心构建（nuxt build）"
+  if [ "$SKIP_ADMIN" -eq 1 ]; then
+    warn "按 --no-admin 跳过"
+  elif [ ! -d admin/node_modules ]; then
+    warn "admin/node_modules 不存在，跳过（先执行 pnpm -C admin install）"
+  elif command -v pnpm >/dev/null 2>&1; then
+    if OUT=$(cd admin && pnpm build 2>&1); then pass "控制中心构建通过"; else
+      fail "控制中心构建失败："; echo "$OUT" | tail -15 | sed 's/^/           /'
+    fi
+  else
+    if OUT=$(cd admin && npm run build 2>&1); then pass "控制中心构建通过"; else
+      fail "控制中心构建失败："; echo "$OUT" | tail -15 | sed 's/^/           /'
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------- 汇总
+echo ""
+echo "------------------------------------------------------------"
+if [ "$FAIL" -gt 0 ]; then
+  echo "校验未通过：$FAIL 项失败，$WARN 项警告"
+  exit 1
+fi
+echo "校验通过（$WARN 项警告）"
+exit 0

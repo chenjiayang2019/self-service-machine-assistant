@@ -4,6 +4,7 @@
 
 - [项目说明](#项目说明)
 - [运行环境](#运行环境)
+- [开发与校验](#开发与校验)
 - [打包部署](#打包部署)
 - [代码接口](#代码接口)
 - [配置说明](#配置说明)
@@ -137,6 +138,35 @@ $env:THISDLL_LOG_LEVEL = "Debug"
 # 设置配置文件路径 (可选)
 $env:THISDLL_CONFIG_PATH = "D:\config\settings.xml"
 ```
+
+---
+
+## 开发与校验
+
+提交前跑一次校验，把「能编译」和「源码没被 .gitignore 吞掉」这两件事钉死：
+
+```bash
+bash scripts/verify.sh            # 全量：源码审计 + 凭据审计 + 终端构建 + 控制中心构建（约 35s）
+bash scripts/verify.sh --fast     # 仅审计（约 1s）
+bash scripts/verify.sh --no-admin # 跳过控制中心构建
+```
+
+Windows 下也可直接双击或执行 `scripts\verify.cmd`（需要 Git for Windows 提供的 bash）。
+
+**安装推送前钩子**（每个克隆一次）：
+
+```bash
+bash scripts/install-hooks.sh     # 生成 .git/hooks/pre-push，推送前自动跑 --fast
+```
+
+钩子检查的两类问题都真实发生过，光靠人眼看不出来：
+
+| 检查项 | 拦什么 |
+| --- | --- |
+| 源码覆盖 | `.gitignore` 的目录规则在 Windows 下大小写不敏感（`core.ignorecase=true`），裸写 `logs/` 会连 `src/Infrastructure/Logs/` 一起忽略，源码静默不入库 |
+| 凭据与数据 | `admin/data/` 下的 SQLite 库与 `admin-token`、各类私钥文件被误 `git add` |
+
+**接入 CI**：任何 CI 加一行 `bash scripts/verify.sh` 即可（需 .NET SDK + Node；缺 `admin/node_modules` 时脚本会自动降级为警告而不是失败）。合并前要求该步骤为绿。
 
 ---
 

@@ -1,0 +1,5 @@
+# 统一换行符：shell 脚本必须 LF，否则在 Git Bash / Linux CI 下会以
+# "bad interpreter: No such file or directory" 失败（core.autocrlf=true 时会转 CRLF）
+*.sh       text eol=lf
+*.cmd      text eol=crlf
+*.bat      text eol=crlf

@@ -9,7 +9,10 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <RootNamespace>ThisDLL</RootNamespace>
     <Version>2.0.0</Version>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- 目录即约定：默认包含项目内所有 .cs。手写 <Compile Include> 列表的失败模式是静默的
+         （glob 匹配 0 个文件不报错），新增源码目录忘记登记就会丢源码，故改为默认包含 +
+         「独立工程」ItemGroup 显式排除。 -->
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
     <NoWarn>NU1701</NoWarn>
     <SelfContained>false</SelfContained>
   </PropertyGroup>
@@ -49,31 +52,20 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="src\GlobalUsings.cs" />
-    <Compile Include="src\Core\Models\*.cs" />
-    <Compile Include="src\Core\Models\CV\*.cs" />
-    <Compile Include="src\Core\Services\*.cs" />
-    <Compile Include="src\Core\Services\RemoteConfig\*.cs" />
-    <Compile Include="src\Core\Services\Logs\*.cs" />
-    <Compile Include="src\Core\Services\Upgrade\*.cs" />
-    <Compile Include="src\Core\Security\*.cs" />
-    <Compile Include="src\Core\Exceptions\*.cs" />
-    <Compile Include="src\Infrastructure\Http\*.cs" />
-    <Compile Include="src\Infrastructure\Plugin\*.cs" />
-    <Compile Include="src\Infrastructure\Handlers\*.cs" />
-    <Compile Include="src\Infrastructure\Reporting\*.cs" />
-    <Compile Include="src\Infrastructure\Reporting\Hardware\*.cs" />
-    <Compile Include="src\Infrastructure\RemoteConfig\*.cs" />
-    <Compile Include="src\Infrastructure\Logs\*.cs" />
-    <Compile Include="src\Infrastructure\CV\*.cs" />
-    <Compile Include="src\Infrastructure\CV\Interfaces\*.cs" />
-    <Compile Include="src\Infrastructure\CV\Base\*.cs" />
-    <Compile Include="src\Infrastructure\CV\Modules\*.cs" />
-    <Compile Include="src\Infrastructure\Camera\Engine\*.cs" />
-    <Compile Include="src\Infrastructure\Camera\Plugin\*.cs" />
-    <Compile Include="src\Application\*.cs" />
-    <Compile Include="src\UI\Forms\*.cs" />
-    <Compile Include="src\UI\Components\*.cs" />
+    <!-- 编译项改为「默认包含全部 .cs + 按目录排除」，取代原先 25 条手写 <Compile Include>。
+         手写列表的失败模式是静默的：glob 匹配到 0 个文件时 MSBuild 不报错，
+         新增一个源码目录却忘了加一行，文件就会悄悄不参与编译（本项目已两次踩到）。
+         下面排除的是各自有独立 csproj 的目录与非代码目录：
+         src\Updater 自带 Main（会变成重复入口点），src\PluginAbstractions 是插件契约程序集，
+         plugins\ 与 tools\ 由各自工程构建。 -->
+    <Compile Remove="src\Updater\**" />
+    <Compile Remove="src\PluginAbstractions\**" />
+    <Compile Remove="plugins\**" />
+    <Compile Remove="tools\**" />
+    <Compile Remove="admin\**" />
+    <Compile Remove="publish\**" />
+    <Compile Remove="WebView2Runtime\**" />
+    <Compile Remove=".workbuddy\**" />
   </ItemGroup>
 
   <ItemGroup>
