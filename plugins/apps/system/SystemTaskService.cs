@@ -50,11 +50,20 @@ namespace ThisDLL.Plugin.SysMgr
         private string _currentTaskId;
         private string _lastAction = "";
 
+        /// <summary>
+        /// 已执行任务的**持久化**记录。系统命令会让进程中断重启，进程内集合醒来就丢；
+        /// 若执行结果上报又没到达控制中心，后台会继续下发同一任务 → 终端会反复重启/关机。
+        /// 故此记录必须落盘（见 TaskCompletionStore 注释）。
+        /// </summary>
+        private readonly TaskCompletionStore _completedTasks;
+
         public SystemTaskService(SystemConfig config, IPluginLogger logger, IPluginContext ctx)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _ctx = ctx ?? throw new ArgumentNullException(nameof(ctx));
+            _completedTasks = new TaskCompletionStore(
+                Path.Combine(_ctx.PluginDirectory, "completed-tasks.json"));
         }
 
         public void Start()
@@ -178,6 +187,8 @@ namespace ThisDLL.Plugin.SysMgr
                     var baseUrl = _ctx.ServerBaseUrl;
                     Report(baseUrl, _ctx.DeviceId, taskId, "command", "verify", "success",
                         $"已{ActionText(action)}（终端已重新启动）");
+                    // 补报成功即视为已完成（重启后内存状态已丢，靠落盘记录兜住后续重复下发）
+                    _completedTasks.MarkCompleted(taskId);
                     lock (_stateLock) { _lastAction = action ?? _lastAction; }
                     SetState("idle", $"已确认上次{ActionText(action)}完成", taskId);
                     _logger.Info($"[SystemTaskService] 已补报任务 {taskId}（{ActionText(action)}）执行成功");
@@ -259,6 +270,15 @@ namespace ThisDLL.Plugin.SysMgr
                 }
             }
 
+            // 已执行成功的任务不再重复执行（跨进程也生效）：即使上报没到达后台、
+            // 后台继续下发同一任务，也不会把 reboot/shutdown 再执行一遍
+            if (_completedTasks.IsCompleted(task.Id))
+            {
+                SetState("idle", $"任务 {task.Id} 已执行完成，跳过重复下发", task.Id);
+                _logger.Info($"[SystemTaskService] 任务 {task.Id} 已执行完成，跳过后台的重复下发（上报未到达时属预期）");
+                return;
+            }
+
             // 仅无人使用时执行（系统命令会中断业务，必须等待空闲）
             if (!_ctx.IsUserIdle(_config.IdleMinutes))
             {
@@ -321,6 +341,8 @@ namespace ThisDLL.Plugin.SysMgr
                 _logger.Info($"[SystemTaskService] 执行系统命令 {task.Id}：重启程序");
 
                 WritePending(task.Id, ActionRestartProgram);
+                // 先登记再动作：进程一旦退出，内存状态全丢，只有落盘记录能拦住重复执行
+                _completedTasks.MarkCompleted(task.Id);
                 Report(baseUrl, deviceId, task, "command", "pending", "已下发重启程序，正在重启…");
 
                 // 请求宿主延时拉起新实例并退出当前进程；正常不会返回
@@ -356,6 +378,8 @@ namespace ThisDLL.Plugin.SysMgr
                 _logger.Info($"[SystemTaskService] 执行系统命令 {task.Id}：{actionText}（延时 {delaySec}s）");
 
                 WritePending(task.Id, reboot ? ActionReboot : ActionShutdown);
+                // 先登记再动作：关机/重启会让进程消失，只有落盘记录能拦住重复执行
+                _completedTasks.MarkCompleted(task.Id);
                 Report(baseUrl, deviceId, task, "command", "pending", $"已下发{actionText}命令，{delaySec} 秒后执行…");
 
                 var exe = "shutdown.exe";

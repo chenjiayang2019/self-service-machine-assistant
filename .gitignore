@@ -50,6 +50,9 @@ plugins/apps/*/*.deps.json
 plugins/apps/*/*.runtimeconfig.json
 plugins/apps/*/obj/
 plugins/apps/*/bin/
+
+# 插件运行期状态（已执行任务记录，落盘用于跨进程重启的去重）
+plugins/apps/*/completed-tasks.json
 # WorkBuddy 项目笔记（memory/）已按需求纳入版本管理。
 # 注意：仅 memory/ 下的 md 入库；如日后需要重新忽略，恢复下一行即可。
 # .workbuddy/

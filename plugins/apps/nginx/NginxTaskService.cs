@@ -42,7 +42,8 @@ namespace ThisDLL.Plugin.Nginx
         private readonly HashSet<string> _failedTasks = new();
         // 执行成功的任务记录：去重不能只依赖「上报是否到达后台」——上报失败时后台仍会持续下发同一任务，
         // 若本机不复核就会每个检测周期重复执行一次（restart/stop 属高危）。同一任务 id 只执行一次。
-        private readonly HashSet<string> _completedTasks = new();
+        // 用落盘实现而非 HashSet：进程意外退出/升级重启后，已执行过的 restart/stop 不应再来一次。
+        private readonly TaskCompletionStore _completedTasks;
         private string _phase = "idle";
         private string _message = "";
         private string _currentTaskId;
@@ -53,6 +54,8 @@ namespace ThisDLL.Plugin.Nginx
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _ctx = ctx ?? throw new ArgumentNullException(nameof(ctx));
             _nginxManager = nginxManager ?? throw new ArgumentNullException(nameof(nginxManager));
+            _completedTasks = new TaskCompletionStore(
+                Path.Combine(_ctx.PluginDirectory, "completed-tasks.json"));
         }
 
         public void Start()
@@ -184,7 +187,7 @@ namespace ThisDLL.Plugin.Nginx
                     SetState("failed", $"任务 {task.Id} 已失败，等待后台处理", task.Id);
                     return;
                 }
-                if (_completedTasks.Contains(task.Id))
+                if (_completedTasks.IsCompleted(task.Id))
                 {
                     SetState("idle", $"任务 {task.Id} 已执行完成，跳过重复下发", task.Id);
                     _logger.Info($"[NginxTaskService] 任务 {task.Id} 已在本进程执行完成，跳过后台的重复下发（上报未到达时属预期）");
@@ -232,11 +235,7 @@ namespace ThisDLL.Plugin.Nginx
         /// <summary>记录任务已成功执行：后台未去重（上报未到达）时本机自行拦截，避免重复执行</summary>
         private void MarkCompleted(string taskId)
         {
-            if (string.IsNullOrEmpty(taskId)) return;
-            lock (_stateLock)
-            {
-                _completedTasks.Add(taskId);
-            }
+            _completedTasks.MarkCompleted(taskId);
         }
 
         // ---------- web 差分部署 ----------
