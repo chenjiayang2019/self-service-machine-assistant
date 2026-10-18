@@ -327,9 +327,38 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
         /// 单插件实例缓存其 GetCapabilities（AcquireProbe 复用同一实例）；本方法再跨插件取并集。
         /// 任何插件抛异常都被吞掉，返回 null 表示完全无法获取（交由调用方回退默认值）。
         /// </summary>
-        public CameraCapabilities GetAggregatedCapabilities()
+        /// <summary>
+        /// 后台预热能力探测。
+        ///
+        /// 首次 <see cref="GetAggregatedCapabilities"/> 需要为每个插件创建并初始化探针
+        /// （加载插件、枚举设备、查询格式），实测约 18 秒；之后走的是已缓存的探针，约 2ms。
+        /// 不预热的话，设置页第一次打开会卡 18 秒，用户会以为卡死。
+        ///
+        /// 这里在启动后异步跑一次，把成本挪出用户请求路径。
+        /// 注意：预热期间若有并发的 schema 请求，会与本方法争同一个 _sync 锁而等待
+        /// —— 与「不预热时第一个请求阻塞」是同一代价，只是发生时机从用户操作挪到了启动阶段。
+        /// </summary>
+        public void WarmUpInBackground()
         {
-            var resolutions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    var capabilities = GetAggregatedCapabilities();
+                    _logger.Info($"[PluginHost] 能力探测预热完成：{sw.ElapsedMilliseconds}ms，" +
+                                 $"{capabilities?.Resolutions?.Count ?? 0} 个分辨率 / {capabilities?.FpsOptions?.Count ?? 0} 个帧率");
+                }
+                catch (Exception ex)
+                {
+                    // 预热失败不影响功能，首次真实请求会重新尝试
+                    _logger.Warning($"[PluginHost] 能力探测预热失败（不影响功能）：{ex.Message}");
+                }
+            });
+        }
+
+        public CameraCapabilities GetAggregatedCapabilities()
+        {            var resolutions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var fpsOptions = new HashSet<int>();
             var any = false;
             lock (_sync)

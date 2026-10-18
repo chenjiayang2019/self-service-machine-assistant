@@ -232,6 +232,9 @@ namespace ThisDLL.Infrastructure.Http
 
             _webSocketServer?.Start();
             Task.Run(() => ListenAsync(_cts.Token));
+
+            // 启动后后台预热相机能力探测（首次约 18s，之后 ~2ms）：避免设置页第一次打开卡住
+            _pluginHost?.WarmUpInBackground();
         }
 
         private void TryStartListener()
