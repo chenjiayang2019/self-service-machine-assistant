@@ -624,6 +624,35 @@ GET /system/errors?count=100
 Header: Api-Key: default-api-key
 ```
 
+#### 获取运行期指标
+
+排障用：一次性拿到 HTTP 统计、活跃设备与帧龄、进程资源，用于判断「终端是不是变慢/变卡」。
+
+```http
+GET /system/metrics
+Header: Api-Key: default-api-key
+```
+
+```json
+{
+  "status": "success",
+  "data": {
+    "uptimeSec": 3600,
+    "totalRequests": 1200,
+    "failedRequests": 0,
+    "failureRate": 0.0,
+    "avgResponseTimeMs": 12.3,
+    "activeRequests": 2,
+    "activeDevices": ["uvc.dshow::0"],
+    "frameAgeMs": { "uvc.dshow::0": 42.5 },
+    "process": { "workingSetMB": 118.4, "gcHeapMB": 26.1, "threadCount": 34, "handleCount": 612 }
+  }
+}
+```
+
+> `frameAgeMs` 是「距最近一帧的毫秒数」，画面卡住时它会持续增大而其它指标看起来一切正常。
+> `activeRequests` 是并发闸门占用量，**不含** MJPEG 长连接（长连接不参与闸门限流）。
+
 ### 错误码说明
 
 | HTTP状态码 | 说明 |

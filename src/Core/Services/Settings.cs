@@ -99,8 +99,12 @@ namespace ThisDLL.Core.Services
         public bool IsKioskMode { get; set; } = false;
         public string KioskAddress { get; set; } = "";
 
-        /// <summary>摄像头引擎：Legacy（旧实现）/ Plugin（插件化，后续版本启用）</summary>
-        public string CameraEngine { get; set; } = "Legacy";
+        /// <summary>
+        /// 摄像头引擎：Plugin（默认，插件化）/ Legacy（一期实现，已弃用，计划下个版本移除）。
+        /// 默认值必须与出厂 settings.xml 保持一致——此前代码默认 Legacy、配置文件写 Plugin，
+        /// 导致「缺配置的新机器」会走到一条没人验证的路径上。
+        /// </summary>
+        public string CameraEngine { get; set; } = "Plugin";
 
         public ServerConfigSettings ServerConfig { get; set; } = new ServerConfigSettings();
         public ReportingSettings Reporting { get; set; } = new ReportingSettings();

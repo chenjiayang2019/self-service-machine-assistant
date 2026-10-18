@@ -121,7 +121,13 @@ namespace ThisDLL.Infrastructure.Handlers
     /// <summary>
     /// Legacy 相机引擎门面：负责设备控制与采集循环；
     /// 帧处理与检测委托给共享的 CameraFramePipeline / DetectionEngine（与插件引擎共用）。
+    ///
+    /// 【已弃用】仅在 settings.xml 显式配置 <c>CameraEngine</c> 为非 Plugin 时启用，
+    /// 出厂配置与全部现场终端均为 Plugin。计划下个版本整体移除（连带 BaseDeviceHandler），
+    /// 移除前置条件：确认所有终端 CameraEngine 均为 Plugin 或缺失。
+    /// 新增能力请只做在 CameraPluginHandler 上，不要在此补功能。
     /// </summary>
+    [Obsolete("Legacy 相机引擎已弃用，计划下个版本移除；请使用 CameraEngine=Plugin（CameraPluginHandler）")]
     public class CameraDeviceHandler : BaseDeviceHandler, ICameraHandler
     {
         #region Constants

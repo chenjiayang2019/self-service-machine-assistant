@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
+using ThisDLL.Adapters;
 using ThisDLL.Core.Security;
 using ThisDLL.Core.Services;
 using ThisDLL.Core.Services.Upgrade;
@@ -70,7 +71,8 @@ namespace ThisDLL.UI.Forms
             {
                 if (_pluginHost != null)
                 {
-                    var pluginContext = new KioskPluginContext(this, _idleTracker, serverConfigService);
+                    var pluginContext = new PluginContextAdapter(
+                        Logger, _idleTracker, serverConfigService, ReloadKioskPage, RequestSystemRestart);
                     Task.Run(() =>
                     {
                         try
@@ -639,66 +641,5 @@ namespace ThisDLL.UI.Forms
             Application.Exit();
         }
 
-        /// <summary>
-        /// 适配主程序 Logger 为插件日志接口（插件不感知主程序类型）。
-        /// </summary>
-        private sealed class PluginLogger : IPluginLogger
-        {
-            private readonly Logger _logger;
-
-            public PluginLogger(Logger logger) => _logger = logger;
-
-            public void Info(string message) => _logger?.Info(message);
-            public void Warning(string message) => _logger?.Warning(message);
-            public void Error(string message) => _logger?.Error(message);
-            public void Error(string message, Exception ex) => _logger?.Error(message, ex);
-            public void Debug(string message) => _logger?.Debug(message);
-        }
-
-        /// <summary>
-        /// 主程序向插件暴露的上下文：包装日志、设备标识、服务器地址、空闲判定与页面刷新。
-        /// 插件目录与私有配置读写由宿主（AppPluginHost）在其作用域上下文中补全。
-        /// </summary>
-        private sealed class KioskPluginContext : IPluginContext
-        {
-            private readonly MainForm _owner;
-            private readonly IdleTracker _idleTracker;
-            private readonly ServerConfigService _serverConfigService;
-            private readonly IPluginLogger _logger;
-
-            public KioskPluginContext(MainForm owner, IdleTracker idleTracker, ServerConfigService serverConfigService)
-            {
-                _owner = owner;
-                _idleTracker = idleTracker;
-                _serverConfigService = serverConfigService;
-                _logger = new PluginLogger(owner.Logger);
-            }
-
-            public IPluginLogger Logger => _logger;
-
-            // 实际值由宿主作用域上下文覆盖为 plugins/apps/{id}
-            public string PluginDirectory => AppContext.BaseDirectory;
-
-            public string DeviceId => MachineId.Get();
-
-            public string ServerBaseUrl => _serverConfigService?.ResolveBaseUrl() ?? "";
-
-            public string AppBaseDirectory => AppContext.BaseDirectory;
-
-            public bool IsUserIdle(int minutes) => _idleTracker.IsIdle(minutes);
-
-            public int IdleMinutesElapsed() => _idleTracker.IdleMinutesElapsed();
-
-            public void ReloadKioskPage() => _owner.ReloadKioskPage();
-
-            public void RequestRestart(string reason) => _owner.RequestSystemRestart(reason);
-
-            // 插件私有配置由宿主作用域上下文提供（ScopedContext），此处不会被执行
-            public string GetConfigJson() =>
-                throw new NotSupportedException("插件私有配置由宿主作用域上下文提供");
-
-            public void SaveConfigJson(string json) =>
-                throw new NotSupportedException("插件私有配置由宿主作用域上下文提供");
-        }
     }
 }

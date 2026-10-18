@@ -127,7 +127,17 @@ namespace ThisDLL.Infrastructure.Http
                 }
                 else
                 {
+                    // Legacy 引擎（一期实现）已弃用：出厂 settings.xml 与全部现场终端都是 Plugin。
+                    // 此处仍尊重显式配置（避免打断仍在跑 Legacy 的机器），但打警告并计划下个版本移除。
+                    // 移除前置条件：确认所有终端 settings.xml 的 CameraEngine 均为 Plugin（或缺失）。
+                    _logger.Warning(
+                        $"[Camera] 正在使用已弃用的 Legacy 摄像头引擎（CameraEngine={_settings.CameraEngine}）——" +
+                        "该引擎计划在下个版本移除，请将 settings.xml 的 CameraEngine 改为 Plugin");
+                    // 这里是全仓唯一一处「故意使用已弃用类型」：保留旧配置的可用性直到正式移除，
+                    // 故就地屏蔽 CS0618，避免常驻警告掩盖真正的问题。
+#pragma warning disable CS0618
                     cameraHandler = new CameraDeviceHandler(_logger, _deviceManager, _settings.HttpPort, _frameIntervalMs);
+#pragma warning restore CS0618
                     _pluginHost = null;
                 }
 
@@ -186,7 +196,7 @@ namespace ThisDLL.Infrastructure.Http
 
             // 按域拆分的路由模块（接口实现在 Routing/ 下，主机只负责登记与分发）
             RegisterModule(new DeviceRouteModule(_settings, _logger, _deviceManager, _pluginHost, _deviceHandlers));
-            RegisterModule(new SystemRouteModule(_settings, _logger, _systemInfoProvider));
+            RegisterModule(new SystemRouteModule(_settings, _logger, _systemInfoProvider, GetStatistics, _cameraHandler));
             RegisterModule(new OverlayRouteModule(_settings, _logger, _cameraHandler));
             RegisterModule(new ReportUpgradeRouteModule(_settings, _logger, () => _reportService, _upgradeService));
             // _cts 在 Start() 里创建（构造期尚不存在），故用委托实时取值；未启动时视为「已停止」，
