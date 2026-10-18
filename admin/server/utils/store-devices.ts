@@ -1,0 +1,188 @@
+/**
+ * 设备与状态上报：设备列表/详情/历史、分组、在线判定。
+ */
+import { db, REPORT_HISTORY_LIMIT } from './store-db'
+
+export interface ReportModuleStatus {
+  name: string
+  status: 'online' | 'offline' | 'warning' | 'error'
+  detail?: Record<string, any>
+}
+
+export interface StatusReportPayload {
+  protocolVersion?: string
+  deviceId: string
+  /** 终端显示名称（终端「连接配置」中可修改，随上报发送） */
+  deviceName?: string
+  appVersion?: string
+  timestamp: string
+  seq: number
+  system?: Record<string, any>
+  modules?: ReportModuleStatus[]
+}
+
+export interface DeviceView {
+  deviceId: string
+  /** 终端显示名称，未设置时为空串（页面回落显示设备 ID） */
+  deviceName: string
+  appVersion: string
+  group: string
+  firstSeen: string
+  lastSeen: string
+  online: boolean
+  system: Record<string, any>
+  modules: ReportModuleStatus[]
+  reportCount: number
+}
+
+
+// ---------- 设备 / 状态上报 ----------
+
+export function recordStatusReport(report: StatusReportPayload) {
+  const now = new Date().toISOString()
+  db.prepare(`
+    INSERT INTO devices (device_id, first_seen, last_seen, app_version, latest_report)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(device_id) DO UPDATE SET
+      last_seen = excluded.last_seen,
+      app_version = CASE WHEN excluded.app_version != '' THEN excluded.app_version ELSE devices.app_version END,
+      latest_report = excluded.latest_report
+  `).run(report.deviceId, now, now, report.appVersion ?? '', JSON.stringify(report))
+
+  db.prepare('INSERT INTO device_reports (device_id, ts, seq, payload) VALUES (?, ?, ?, ?)')
+    .run(report.deviceId, report.timestamp ?? now, report.seq ?? 0, JSON.stringify(report))
+
+  // 只保留每台设备最近 N 条历史
+  db.prepare(`
+    DELETE FROM device_reports WHERE device_id = ? AND id NOT IN (
+      SELECT id FROM device_reports WHERE device_id = ? ORDER BY id DESC LIMIT ?
+    )
+  `).run(report.deviceId, report.deviceId, REPORT_HISTORY_LIMIT)
+}
+
+export function parseLatest(raw: string | null | undefined): StatusReportPayload | null {
+  try {
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+export function isDeviceOnline(lastSeen: string): boolean {
+  return Date.now() - new Date(lastSeen).getTime() < 3 * 60_000
+}
+
+export function listDevices(): DeviceView[] {
+  const rows = db.prepare(`
+    SELECT d.device_id, d.first_seen, d.last_seen, d.app_version, d.group_name, d.latest_report,
+           (SELECT COUNT(*) FROM device_reports r WHERE r.device_id = d.device_id) AS report_count
+    FROM devices d ORDER BY d.last_seen DESC
+  `).all() as any[]
+
+  return rows.map(r => {
+    const latest = parseLatest(r.latest_report)
+    return {
+      deviceId: r.device_id,
+      deviceName: latest?.deviceName ?? '',
+      appVersion: r.app_version,
+      group: r.group_name,
+      firstSeen: r.first_seen,
+      lastSeen: r.last_seen,
+      online: isDeviceOnline(r.last_seen),
+      system: latest?.system ?? {},
+      modules: latest?.modules ?? [],
+      reportCount: Number(r.report_count)
+    }
+  })
+}
+
+export function getDeviceDetail(deviceId: string) {
+  const row = db.prepare('SELECT * FROM devices WHERE device_id = ?').get(deviceId) as any
+  if (!row) return null
+
+  const history = db.prepare(
+    'SELECT ts, seq, payload FROM device_reports WHERE device_id = ? ORDER BY id DESC LIMIT ?'
+  ).all(deviceId, REPORT_HISTORY_LIMIT) as any[]
+
+  const latest = parseLatest(row.latest_report)
+  const reportCount = Number(
+    (db.prepare('SELECT COUNT(*) AS n FROM device_reports WHERE device_id = ?').get(deviceId) as any)?.n ?? 0
+  )
+  return {
+    deviceId: row.device_id,
+    appVersion: row.app_version,
+    group: row.group_name,
+    firstSeen: row.first_seen,
+    lastSeen: row.last_seen,
+    online: isDeviceOnline(row.last_seen),
+    reportCount,
+    latest,
+    history: history.map(h => {
+      const parsed = parseLatest(h.payload)
+      return {
+        timestamp: h.ts,
+        seq: Number(h.seq),
+        system: parsed?.system ?? {},
+        modules: parsed?.modules?.map((m: ReportModuleStatus) => ({ name: m.name, status: m.status })) ?? []
+      }
+    })
+  }
+}
+
+/**
+ * 设备历史上报日志分页查询（最新在前）。
+ * 保留策略不变（每设备最近 REPORT_HISTORY_LIMIT 条），此处只做分页读取。
+ */
+export function listDeviceReports(deviceId: string, page = 1, pageSize = 20) {
+  const p = Math.max(1, Math.floor(Number(page)) || 1)
+  const size = Math.min(Math.max(1, Math.floor(Number(pageSize)) || 20), 100)
+
+  const totalRow = db.prepare('SELECT COUNT(*) AS n FROM device_reports WHERE device_id = ?').get(deviceId) as any
+  const total = Number(totalRow?.n ?? 0)
+
+  const rows = db.prepare(
+    'SELECT ts, seq, payload FROM device_reports WHERE device_id = ? ORDER BY id DESC LIMIT ? OFFSET ?'
+  ).all(deviceId, size, (p - 1) * size) as any[]
+
+  return {
+    items: rows.map(h => {
+      const parsed = parseLatest(h.payload)
+      return {
+        timestamp: h.ts,
+        seq: Number(h.seq),
+        appVersion: parsed?.appVersion ?? '',
+        system: parsed?.system ?? {},
+        modules: parsed?.modules?.map((m: ReportModuleStatus) => ({ name: m.name, status: m.status })) ?? []
+      }
+    }),
+    total,
+    page: p,
+    pageSize: size,
+    totalPages: Math.max(1, Math.ceil(total / size))
+  }
+}
+
+// 设置单台设备的分组（groups 升级范围的写入口）
+export function updateDeviceGroup(deviceId: string, group: string): boolean {
+  const res = db.prepare('UPDATE devices SET group_name = ? WHERE device_id = ?')
+    .run(group ?? '', deviceId)
+  return res.changes > 0
+}
+
+// 批量设置分组（按 deviceId 列表）
+export function bulkSetGroup(deviceIds: string[], group: string): number {
+  const stmt = db.prepare('UPDATE devices SET group_name = ? WHERE device_id = ?')
+  let n = 0
+  for (const id of deviceIds.filter(Boolean)) {
+    n += stmt.run(group ?? '', id).changes
+  }
+  return n
+}
+
+// 已存在的非空分组名（供发布升级时选择）
+export function listGroups(): string[] {
+  const rows = db.prepare(
+    "SELECT DISTINCT group_name FROM devices WHERE group_name != '' ORDER BY group_name"
+  ).all() as any[]
+  return rows.map(r => r.group_name)
+}

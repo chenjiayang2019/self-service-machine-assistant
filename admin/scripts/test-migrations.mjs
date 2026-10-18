@@ -26,6 +26,8 @@ const { MIGRATIONS, applyMigrations, hasColumn } = await import(pathToFileURL(mi
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mig-test-'))
 const newDb = () => new DatabaseSync(path.join(tmpDir, `${Math.random().toString(36).slice(2)}.db`))
 const version = (db) => Number(db.prepare('PRAGMA user_version').get().user_version)
+// 版本号不写死：新增迁移时测试无需改动
+const LATEST = MIGRATIONS[MIGRATIONS.length - 1].version
 
 let pass = 0
 let fail = 0
@@ -43,10 +45,10 @@ const check = (name, ok, extra = '') => {
 {
   const db = newDb()
   const r = applyMigrations(db, () => {})
-  check('全新库：迁移到最新版本', r.to === 2, JSON.stringify(r))
+  check('全新库：迁移到最新版本', r.to === LATEST, JSON.stringify(r))
   check('全新库：devices 表已建', db.prepare("SELECT name FROM sqlite_master WHERE name='devices'").all().length === 1)
   check('全新库：nginx_tasks.action 列存在', hasColumn(db, 'nginx_tasks', 'action'))
-  check('全新库：user_version = 2', version(db) === 2)
+  check(`全新库：user_version = ${LATEST}`, version(db) === LATEST)
   check('全新库：v2 因列已存在被跳过（不报 duplicate）', r.skipped.includes('nginx-tasks-action-column'), JSON.stringify(r.skipped))
   db.close()
 }
@@ -60,7 +62,7 @@ const check = (name, ok, extra = '') => {
   const r = applyMigrations(db, () => {})
   check('老库(缺列)：v2 被真正执行', r.applied.includes('nginx-tasks-action-column'), JSON.stringify(r.applied))
   check('老库(缺列)：列已补上', hasColumn(db, 'nginx_tasks', 'action'))
-  check('老库(缺列)：user_version = 2', version(db) === 2)
+  check(`老库(缺列)：user_version = ${LATEST}`, version(db) === LATEST)
   db.close()
 }
 
@@ -70,7 +72,7 @@ const check = (name, ok, extra = '') => {
   db.exec('BEGIN'); db.exec(MIGRATIONS[0].sql); db.exec('COMMIT')
   const r = applyMigrations(db, () => {})
   check('老库(已有列)：不重复加列、不抛错', r.skipped.includes('nginx-tasks-action-column'), JSON.stringify(r))
-  check('老库(已有列)：user_version = 2', version(db) === 2)
+  check(`老库(已有列)：user_version = ${LATEST}`, version(db) === LATEST)
   db.close()
 }
 
@@ -80,7 +82,7 @@ const check = (name, ok, extra = '') => {
   applyMigrations(db, () => {})
   const r2 = applyMigrations(db, () => {})
   check('重复启动：无迁移被执行', r2.applied.length === 0 && r2.skipped.length === 0, JSON.stringify(r2))
-  check('重复启动：from 已是 2', r2.from === 2)
+  check(`重复启动：from 已是 ${LATEST}`, r2.from === LATEST)
   db.close()
 }
 

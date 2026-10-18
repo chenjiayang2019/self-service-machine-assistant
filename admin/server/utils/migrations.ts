@@ -185,6 +185,42 @@ export const MIGRATIONS: Migration[] = [
     // 重复执行会报 duplicate column，故用列存在性做守卫。
     isAlreadyApplied: (db) => hasColumn(db, 'nginx_tasks', 'action'),
     sql: `ALTER TABLE nginx_tasks ADD COLUMN action TEXT`
+  },
+  {
+    version: 3,
+    name: 'audit-and-log-tables',
+    // 这两张表原先在 store.ts 里内联建（注释写「仅新增表、不动既有 schema 块」），
+    // 现统一收编进迁移：全仓 schema 只在这一处变更。CREATE IF NOT EXISTS 对老库幂等。
+    sql: `
+    CREATE TABLE IF NOT EXISTS admin_op_logs (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts          TEXT NOT NULL,
+        method      TEXT NOT NULL DEFAULT '',
+        path        TEXT NOT NULL DEFAULT '',
+        action      TEXT NOT NULL DEFAULT '',
+        target      TEXT NOT NULL DEFAULT '',
+        summary     TEXT NOT NULL DEFAULT '',
+        ok          INTEGER NOT NULL DEFAULT 1,
+        status_code INTEGER NOT NULL DEFAULT 0,
+        ip          TEXT NOT NULL DEFAULT '',
+        duration_ms INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_oplogs_id ON admin_op_logs(id DESC);
+
+    CREATE TABLE IF NOT EXISTS log_tasks (
+        id         TEXT PRIMARY KEY,
+        device_id  TEXT NOT NULL,
+        kind       TEXT NOT NULL,                       -- inventory（列清单） | file（取文件）
+        type       TEXT,
+        file_name  TEXT,
+        status     TEXT NOT NULL DEFAULT 'pending',     -- pending | dispatched | done | failed
+        payload    TEXT,
+        message    TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_log_tasks_dev ON log_tasks(device_id, status, id DESC);
+    `
   }
 ]
 
