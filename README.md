@@ -177,6 +177,27 @@ dotnet test    tests/ThisDLL.Tests/ThisDLL.Tests.csproj -c Release
 
 > 网络访问 nuget.org 不畅时，加 `--source https://repo.huaweicloud.com/repository/nuget/v3/index.json` 走镜像还原。
 
+### 数据库 schema 变更
+
+控制中心的 SQLite schema **只通过 `admin/server/utils/migrations.ts` 变更**，不要再往 `store.ts` 里加临时 `ALTER`：
+
+```ts
+// 往数组末尾追加一条，不要改历史项
+{ version: 3, name: 'add-xxx-column', sql: `ALTER TABLE yyy ADD COLUMN xxx TEXT` }
+```
+
+启动时按 `PRAGMA user_version` 递增执行，**每条一个事务**，失败回滚并抛出（不再用 `catch` 吞掉「加列失败」）。
+若某个迁移在「版本化之前」已被 ad-hoc 执行过（例如老代码手工加过的列），给它加 `isAlreadyApplied` 守卫，
+避免 `duplicate column`。
+
+迁移本身有回归脚本（无需额外依赖）：
+
+```bash
+node --experimental-strip-types --experimental-sqlite admin/scripts/test-migrations.mjs
+```
+
+它覆盖四种形态：全新库、老库缺列、老库已有列、重复启动幂等，以及「迁移不丢数据」。
+
 **接入 CI**：任何 CI 加一行 `bash scripts/verify.sh` 即可（需 .NET SDK + Node；缺 `admin/node_modules` 时脚本会自动降级为警告而不是失败）。合并前要求该步骤为绿。
 
 ---

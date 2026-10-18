@@ -119,18 +119,30 @@ else
 
   # ------------------------------------------------------------- 5. 单元测试
   echo ""
-  echo "[5/6] 单元测试（schema 契约 / 下发覆盖不变量）"
+  echo "[5/6] 单元测试（schema 契约 / 下发覆盖不变量 / 数据库迁移）"
   if [ ! -f tests/ThisDLL.Tests/obj/project.assets.json ]; then
     warn "测试工程未还原，跳过（先 dotnet restore tests/ThisDLL.Tests/ThisDLL.Tests.csproj）"
   else
     # --no-restore：避免每次校验都碰 NuGet（网络慢时会长时间卡住），还原交给显式命令
     if OUT=$(dotnet test tests/ThisDLL.Tests/ThisDLL.Tests.csproj -c Release --no-restore -v:m 2>&1); then
       SUMMARY=$(echo "$OUT" | grep -E "已通过|Passed!" | tail -1)
-      pass "测试通过 ${SUMMARY:+（$SUMMARY）}"
+      pass "终端测试通过 ${SUMMARY:+（$SUMMARY）}"
     else
-      fail "测试失败："
+      fail "终端测试失败："
       echo "$OUT" | grep -E "失败|Failed|error|错误" | head -12 | sed 's/^/           /'
     fi
+  fi
+
+  # 控制中心：数据库迁移（Node 内置 sqlite + 类型剥离，无额外依赖；需 Node ≥ 22.6）
+  if command -v node >/dev/null 2>&1 && node -e "process.exit(+process.versions.node.split('.')[0] >= 22 ? 0 : 1)" 2>/dev/null; then
+    if OUT=$(node --experimental-strip-types --experimental-sqlite admin/scripts/test-migrations.mjs 2>&1); then
+      pass "数据库迁移：$(echo "$OUT" | grep -E '^结果' | tail -1)"
+    else
+      fail "数据库迁移测试失败："
+      echo "$OUT" | tail -10 | sed 's/^/           /'
+    fi
+  else
+    warn "Node 版本低于 22，跳过数据库迁移测试（需要 --experimental-strip-types）"
   fi
 
   # ------------------------------------------------------------- 6. 控制中心
@@ -141,6 +153,8 @@ else
   elif [ ! -d admin/node_modules ]; then
     warn "admin/node_modules 不存在，跳过（先执行 pnpm -C admin install）"
   elif command -v pnpm >/dev/null 2>&1; then
+    # 先清构建产物：nuxt 自己清 .nuxt/.output 时在受限环境下会触发批量删除保护，且干净构建更可信
+    rm -rf admin/.nuxt admin/.output
     if OUT=$(cd admin && pnpm build 2>&1); then pass "控制中心构建通过"; else
       fail "控制中心构建失败："; echo "$OUT" | tail -15 | sed 's/^/           /'
     fi

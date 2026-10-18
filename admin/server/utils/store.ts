@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import crypto from 'node:crypto'
+import { applyMigrations } from './migrations'
 
 /**
  * 存储层：SQLite（Node 内置 node:sqlite，单文件库 admin/data/admin.db）
@@ -78,159 +79,11 @@ const g = globalThis as any
 if (!g.__machineAdminSqlite) {
   fs.mkdirSync(DATA_DIR, { recursive: true })
   const db = new DatabaseSync(DB_FILE)
-  db.exec(`
-    PRAGMA journal_mode = WAL;
+  db.exec('PRAGMA journal_mode = WAL;')
 
-    CREATE TABLE IF NOT EXISTS devices (
-      device_id     TEXT PRIMARY KEY,
-      first_seen    TEXT NOT NULL,
-      last_seen     TEXT NOT NULL,
-      app_version   TEXT NOT NULL DEFAULT '',
-      group_name    TEXT NOT NULL DEFAULT '',
-      latest_report TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS device_reports (
-      id        INTEGER PRIMARY KEY AUTOINCREMENT,
-      device_id TEXT NOT NULL,
-      ts        TEXT NOT NULL,
-      seq       INTEGER NOT NULL DEFAULT 0,
-      payload   TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_reports_device ON device_reports(device_id, id DESC);
-
-    CREATE TABLE IF NOT EXISTS upgrade_tasks (
-      id                   TEXT PRIMARY KEY,
-      version              TEXT NOT NULL,
-      package_url          TEXT NOT NULL,
-      sha256               TEXT,
-      size                 INTEGER,
-      scope_type           TEXT NOT NULL DEFAULT 'all',
-      scope_device_ids     TEXT,
-      scope_groups         TEXT,
-      min_current_version  TEXT,
-      window_start         TEXT,
-      window_end           TEXT,
-      force_upgrade        INTEGER NOT NULL DEFAULT 0,
-      release_note         TEXT,
-      status               TEXT NOT NULL DEFAULT 'active',
-      created_at           TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS upgrade_reports (
-      id        INTEGER PRIMARY KEY AUTOINCREMENT,
-      ts        TEXT NOT NULL,
-      device_id TEXT NOT NULL,
-      task_id   TEXT NOT NULL,
-      version   TEXT,
-      stage     TEXT,
-      result    TEXT,
-      message   TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_ureports_task ON upgrade_reports(task_id, id DESC);
-
-    CREATE TABLE IF NOT EXISTS nginx_tasks (
-      id                   TEXT PRIMARY KEY,
-      type                 TEXT NOT NULL,            -- 'web' | 'config' | 'command'
-      version              TEXT NOT NULL,
-      package_url          TEXT,
-      sha256               TEXT,
-      size                 INTEGER,
-      config_text          TEXT,
-      action               TEXT,                     -- command 任务的动作：reload/restart/start/stop
-      scope_type           TEXT NOT NULL DEFAULT 'all',
-      scope_device_ids     TEXT,
-      scope_groups         TEXT,
-      force                INTEGER NOT NULL DEFAULT 0,
-      status               TEXT NOT NULL DEFAULT 'active',
-      created_at           TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS nginx_reports (
-      id        INTEGER PRIMARY KEY AUTOINCREMENT,
-      ts        TEXT NOT NULL,
-      device_id TEXT NOT NULL,
-      task_id   TEXT NOT NULL,
-      type      TEXT,
-      stage     TEXT,
-      result    TEXT,
-      message   TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_nginx_reports_task ON nginx_reports(task_id, id DESC);
-
-    CREATE TABLE IF NOT EXISTS nginx_manifest (
-      version TEXT PRIMARY KEY,
-      files   TEXT NOT NULL                       -- JSON: { relPath: sha256 }
-    );
-
-    CREATE TABLE IF NOT EXISTS nginx_config (
-      id         INTEGER PRIMARY KEY AUTOINCREMENT,
-      ts         TEXT NOT NULL,
-      config_text TEXT NOT NULL,
-      note       TEXT
-    );
-
-    -- 系统管理任务（命令类型：restart-program 重启程序 / reboot 系统重启 / shutdown 关机）
-    -- 列结构与 nginx_tasks 保持一致，便于 INSERT/查询同构
-    CREATE TABLE IF NOT EXISTS system_tasks (
-      id                   TEXT PRIMARY KEY,
-      type                 TEXT NOT NULL,            -- 'command'
-      version              TEXT NOT NULL,
-      package_url          TEXT,
-      sha256               TEXT,
-      size                 INTEGER,
-      config_text          TEXT,
-      action               TEXT,                     -- restart-program / reboot / shutdown
-      scope_type           TEXT NOT NULL DEFAULT 'all',
-      scope_device_ids     TEXT,
-      scope_groups         TEXT,
-      force                INTEGER NOT NULL DEFAULT 0,
-      status               TEXT NOT NULL DEFAULT 'active',
-      created_at           TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS system_reports (
-      id        INTEGER PRIMARY KEY AUTOINCREMENT,
-      ts        TEXT NOT NULL,
-      device_id TEXT NOT NULL,
-      task_id   TEXT NOT NULL,
-      type      TEXT,
-      stage     TEXT,
-      result    TEXT,
-      message   TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_system_reports_task ON system_reports(task_id, id DESC);
-
-    -- 终端配置下发：全局默认值（所有终端共用）
-    CREATE TABLE IF NOT EXISTS config_settings (
-      key        TEXT PRIMARY KEY,
-      value      TEXT NOT NULL,                     -- JSON 序列化后的配置值
-      updated_at TEXT NOT NULL
-    );
-
-    -- 终端配置下发：按设备覆盖（覆盖同名全局键）
-    CREATE TABLE IF NOT EXISTS device_config_settings (
-      device_id  TEXT NOT NULL,
-      key        TEXT NOT NULL,
-      value      TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      PRIMARY KEY (device_id, key)
-    );
-
-    -- 配置版本号（单行表）：任一配置项增/改/删即自增，终端据此判断是否需要重新拉取
-    CREATE TABLE IF NOT EXISTS config_meta (
-      id         INTEGER PRIMARY KEY CHECK (id = 1),
-      version    INTEGER NOT NULL DEFAULT 0,
-      updated_at TEXT NOT NULL
-    );
-  `)
-
-  // 轻量迁移：老库补列（SQLite 无 IF NOT EXISTS for ADD COLUMN）
-  const cols = (db.prepare('PRAGMA table_info(nginx_tasks)').all() as any[]).map(c => c.name)
-  if (!cols.includes('action')) {
-    try { db.exec('ALTER TABLE nginx_tasks ADD COLUMN action TEXT') } catch { /* 已存在则忽略 */ }
-  }
-
+  // schema 变更统一走版本化迁移（见 migrations.ts）：每条一个事务 + PRAGMA user_version 记录，
+  // 失败整体回滚并抛出，不再用 catch 吞掉「加列失败」。
+  applyMigrations(db, (msg) => console.log(`[store] ${msg}`))
   g.__machineAdminSqlite = db
 }
 
