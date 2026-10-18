@@ -42,7 +42,7 @@ fi
 
 # ---------------------------------------------------------------- 1. 源码覆盖
 echo ""
-echo "[1/5] 源码覆盖审计：有没有被 .gitignore 静默吞掉的源码"
+echo "[1/6] 源码覆盖审计：有没有被 .gitignore 静默吞掉的源码"
 
 IGNORED_SRC=$(git ls-files --others --ignored --exclude-standard -- src plugins tools 2>/dev/null \
   | grep -E '\.cs$' | grep -vE '/(obj|bin)/' || true)
@@ -65,7 +65,7 @@ fi
 
 # ---------------------------------------------------------------- 2. 密钥与数据
 echo ""
-echo "[2/5] 凭据与运行期数据审计：不该入库的文件有没有被跟踪"
+echo "[2/6] 凭据与运行期数据审计：不该入库的文件有没有被跟踪"
 
 SENSITIVE=$(git ls-files 2>/dev/null | grep -E '(\.db$|\.db-wal$|\.db-shm$|^admin/data/|\.pfx$|\.snk$|(^|/)id_rsa)' || true)
 if [ -n "$SENSITIVE" ]; then
@@ -84,7 +84,7 @@ fi
 
 # ---------------------------------------------------------------- 3. 静默异常棘轮
 echo ""
-echo "[3/5] 静默异常棘轮：catch { } 只许降不许升"
+echo "[3/6] 静默异常棘轮：catch { } 只许降不许升"
 
 # 基线：2026-10-18 治理后剩余 60 处，全部位于「释放 / 取消 / 尽力而为」路径。
 # 控制路径（网络、IO、插件探测、任务执行）禁止静默吞异常 —— 无人值守终端上「功能悄悄失效」
@@ -101,10 +101,11 @@ fi
 # ---------------------------------------------------------------- 4. 终端构建
 echo ""
 if [ "$FAST" -eq 1 ]; then
-  echo "[4/5] 终端构建：--fast 模式跳过"
-  echo "[5/5] 控制中心构建：--fast 模式跳过"
+  echo "[4/6] 终端构建：--fast 模式跳过"
+  echo "[5/6] 单元测试：--fast 模式跳过"
+  echo "[6/6] 控制中心构建：--fast 模式跳过"
 else
-  echo "[4/5] 终端构建（dotnet build -c Release）"
+  echo "[4/6] 终端构建（dotnet build -c Release）"
   if ! command -v dotnet >/dev/null 2>&1; then
     fail "未找到 dotnet，无法构建（跳过时无法发现编译错误）"
   else
@@ -116,9 +117,25 @@ else
     fi
   fi
 
-  # ------------------------------------------------------------- 4. 控制中心
+  # ------------------------------------------------------------- 5. 单元测试
   echo ""
-  echo "[5/5] 控制中心构建（nuxt build）"
+  echo "[5/6] 单元测试（schema 契约 / 下发覆盖不变量）"
+  if [ ! -f tests/ThisDLL.Tests/obj/project.assets.json ]; then
+    warn "测试工程未还原，跳过（先 dotnet restore tests/ThisDLL.Tests/ThisDLL.Tests.csproj）"
+  else
+    # --no-restore：避免每次校验都碰 NuGet（网络慢时会长时间卡住），还原交给显式命令
+    if OUT=$(dotnet test tests/ThisDLL.Tests/ThisDLL.Tests.csproj -c Release --no-restore -v:m 2>&1); then
+      SUMMARY=$(echo "$OUT" | grep -E "已通过|Passed!" | tail -1)
+      pass "测试通过 ${SUMMARY:+（$SUMMARY）}"
+    else
+      fail "测试失败："
+      echo "$OUT" | grep -E "失败|Failed|error|错误" | head -12 | sed 's/^/           /'
+    fi
+  fi
+
+  # ------------------------------------------------------------- 6. 控制中心
+  echo ""
+  echo "[6/6] 控制中心构建（nuxt build）"
   if [ "$SKIP_ADMIN" -eq 1 ]; then
     warn "按 --no-admin 跳过"
   elif [ ! -d admin/node_modules ]; then

@@ -66,6 +66,15 @@
     <Compile Remove="publish\**" />
     <Compile Remove="WebView2Runtime\**" />
     <Compile Remove=".workbuddy\**" />
+    <!-- 测试工程是独立项目：默认包含会把它卷进主程序（重复入口点） -->
+    <Compile Remove="tests\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 只为测试工程开放 internal（不动生产 API 的可见性） -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>ThisDLL.Tests</_Parameter1>
+    </AssemblyAttribute>
   </ItemGroup>
 
   <ItemGroup>

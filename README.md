@@ -166,6 +166,16 @@ bash scripts/install-hooks.sh     # 生成 .git/hooks/pre-push，推送前自动
 | 源码覆盖 | `.gitignore` 的目录规则在 Windows 下大小写不敏感（`core.ignorecase=true`），裸写 `logs/` 会连 `src/Infrastructure/Logs/` 一起忽略，源码静默不入库 |
 | 凭据与数据 | `admin/data/` 下的 SQLite 库与 `admin-token`、各类私钥文件被误 `git add` |
 | 静默异常棘轮 | `catch { }` 只许降不许升（基线 60）。网络 / IO / 插件探测 / 任务执行等控制路径必须留痕，否则无人值守终端上会「功能悄悄失效」 |
+| 终端构建 + 单元测试 | 编译错误；以及 schema 契约、下发覆盖等核心不变量（`tests/ThisDLL.Tests`，xunit） |
+
+单元测试首次需要还原：
+
+```bash
+dotnet restore tests/ThisDLL.Tests/ThisDLL.Tests.csproj
+dotnet test    tests/ThisDLL.Tests/ThisDLL.Tests.csproj -c Release
+```
+
+> 网络访问 nuget.org 不畅时，加 `--source https://repo.huaweicloud.com/repository/nuget/v3/index.json` 走镜像还原。
 
 **接入 CI**：任何 CI 加一行 `bash scripts/verify.sh` 即可（需 .NET SDK + Node；缺 `admin/node_modules` 时脚本会自动降级为警告而不是失败）。合并前要求该步骤为绿。
 
