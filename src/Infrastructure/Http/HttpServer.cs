@@ -13,6 +13,8 @@ using ThisDLL.Infrastructure.Reporting;
 using ThisDLL.Infrastructure.Camera.Engine;
 using ThisDLL.Infrastructure.Camera.Plugin;
 using ThisDLL.Infrastructure.Plugin;
+using ThisDLL.Infrastructure.Http.Routing;
+using RouteHandler = ThisDLL.Infrastructure.Http.Routing.HttpRouteHandler;
 
 namespace ThisDLL.Infrastructure.Http
 {
@@ -22,7 +24,6 @@ namespace ThisDLL.Infrastructure.Http
 
         private const int DefaultTargetFps = 25;
         private const int MaxConcurrentRequests = 10;
-        private const int DefaultLogCount = 100;
         private const int MaxRequestBodySize = 10 * 1024 * 1024;
         private const int BufferSize = 8192;
 
@@ -58,18 +59,6 @@ namespace ThisDLL.Infrastructure.Http
         private static readonly byte[] ContentTypeHeader = Encoding.ASCII.GetBytes("Content-Type: image/jpeg\r\n");
         private static readonly byte[] ContentLengthHeader = Encoding.ASCII.GetBytes("Content-Length: ");
 
-        private static readonly Dictionary<string, List<string>> TypeKeywords = new()
-        {
-            { "摄像头", new List<string> { "摄像头", "Camera", "USB Video", "Webcam", "视频设备", "Video" } },
-            { "USB设备", new List<string> { "USB", "USB Device" } }
-        };
-
-        private static readonly Dictionary<string, string> TypeNameMapping = new()
-        {
-            { "摄像头", "Camera" },
-            { "USB设备", "USB" }
-        };
-
         #endregion
 
         #region Instance Fields
@@ -100,7 +89,7 @@ namespace ThisDLL.Infrastructure.Http
         private long _failedRequests;
         private DateTime _startTime;
 
-        private delegate Task RouteHandler(HttpListenerContext context, string path);
+        // 路由处理委托见 Routing/HttpRouteModule.cs（RouteHandler 为其别名）
 
         #endregion
 
@@ -197,12 +186,13 @@ namespace ThisDLL.Infrastructure.Http
         {
             _routeCache["GET:/"] = HandleIndexRequestAsync;
             _routeCache["GET:/index.html"] = HandleIndexRequestAsync;
-            _routeCache["GET:/devices"] = HandleDevicesRequestAsync;
-            _routeCache["POST:/device/start"] = HandleDeviceStartAsync;
-            _routeCache["POST:/device/stop"] = HandleDeviceStopAsync;
-            _routeCache["GET:/system/info"] = HandleSystemInfoRequestAsync;
-            _routeCache["GET:/system/logs"] = HandleSystemLogsRequestAsync;
-            _routeCache["GET:/system/errors"] = HandleSystemErrorsRequestAsync;
+
+            // 按域拆分的路由模块（接口实现在 Routing/ 下，主机只负责登记与分发）
+            new DeviceRouteModule(_settings, _logger, _deviceManager, _pluginHost, _deviceHandlers)
+                .Register(_routeCache);
+            new SystemRouteModule(_settings, _logger, _systemInfoProvider)
+                .Register(_routeCache);
+
             _routeCache["GET:/system/server-config"] = HandleServerConfigGetAsync;
             _routeCache["POST:/system/server-config/verify"] = HandleServerConfigVerifyAsync;
             _routeCache["POST:/system/server-config"] = HandleServerConfigSaveAsync;
@@ -507,182 +497,6 @@ namespace ThisDLL.Infrastructure.Http
                 await SendInternalErrorAsync(context);
             }
             context.Response.Close();
-        }
-
-        private async Task HandleDevicesRequestAsync(HttpListenerContext context, string path)
-        {
-            if (!ValidateApiKey(context.Request))
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
-                    new { status = "error", message = "Invalid API Key" });
-                return;
-            }
-
-            var resultDevices = new List<DeviceInfo>();
-
-            // 插件引擎：设备以插件自己枚举的结果为准（DeviceID = providerId::physicalId，所见即可开）
-            if (_pluginHost != null)
-            {
-                foreach (var pd in _pluginHost.EnumerateDevices())
-                {
-                    var deviceId = $"{pd.ProviderId}::{pd.PhysicalId}";
-                    resultDevices.Add(new DeviceInfo
-                    {
-                        DeviceID = deviceId,
-                        Name = string.IsNullOrEmpty(pd.Name) ? deviceId : pd.Name,
-                        Status = "OK",
-                        ConnectionType = "Camera",
-                        HardwareID = pd.HardwareId,
-                        Description = pd.ProviderId,
-                        Provider = pd.ProviderId,
-                        SettingsPage = _pluginHost.GetSettingsPage(pd.ProviderId),
-                        IsEnabled = true
-                    });
-                }
-            }
-
-            // WMI 兜底：Legacy 引擎全量；插件引擎下去重（已被插件覆盖的设备不再重复列出）
-            if (_deviceManager != null)
-            {
-                var filteredDevices = FilterDevices(_deviceManager.GetAllDevices());
-                foreach (var device in filteredDevices)
-                {
-                    device.ConnectionType = NormalizeDeviceType(device.ConnectionType);
-
-                    if (_pluginHost != null && resultDevices.Any(p =>
-                            !string.IsNullOrEmpty(p.HardwareID) && !string.IsNullOrEmpty(device.DeviceID) &&
-                            (device.DeviceID.Equals(p.HardwareID, StringComparison.OrdinalIgnoreCase) ||
-                             device.DeviceID.StartsWith(p.HardwareID, StringComparison.OrdinalIgnoreCase))))
-                    {
-                        continue; // 已被插件设备覆盖
-                    }
-
-                    resultDevices.Add(device);
-                }
-            }
-            else if (_pluginHost == null)
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.OK,
-                    new { status = "success", data = new List<object>(), message = "Device manager not available" }, useCamelCase: false);
-                return;
-            }
-
-            await SendJsonResponseAsync(context, HttpStatusCode.OK,
-                new { status = "success", data = resultDevices }, useCamelCase: false);
-        }
-
-        private async Task HandleDeviceStartAsync(HttpListenerContext context, string path)
-        {
-            if (!ValidateApiKey(context.Request))
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
-                    new { status = "error", message = "Invalid API Key" });
-                return;
-            }
-
-            if (_deviceManager == null)
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.ServiceUnavailable,
-                    new { status = "error", message = "Device manager not available" });
-                return;
-            }
-
-            try
-            {
-                var body = await ReadRequestBodyAsync(context);
-                using var doc = JsonDocument.Parse(body);
-
-                if (!doc.RootElement.TryGetProperty("deviceId", out var devId) || string.IsNullOrEmpty(devId.GetString()))
-                {
-                    await SendBadRequestAsync(context, "deviceId is required");
-                    return;
-                }
-
-                var deviceId = devId.GetString();
-                var connectionType = DetermineDeviceType(deviceId);
-
-                if (_deviceHandlers.TryGetValue(connectionType, out var handler))
-                {
-                    var result = handler.Start(deviceId);
-                    if (result.Success)
-                    {
-                        var streamUrl = BuildStreamUrl(deviceId);
-                        await SendJsonResponseAsync(context, HttpStatusCode.OK,
-                            new { status = "success", deviceId, deviceType = connectionType, streamUrl });
-                    }
-                    else
-                    {
-                        await SendBadRequestAsync(context, result.Message);
-                    }
-                }
-                else
-                {
-                    await SendNotFoundAsync(context, $"No handler for device type: {connectionType}");
-                }
-            }
-            catch (JsonException)
-            {
-                await SendBadRequestAsync(context, "Invalid JSON format");
-            }
-            catch (Exception ex)
-            {
-                _logger.Error("Error starting device", ex);
-                await SendInternalErrorAsync(context);
-            }
-        }
-
-        private async Task HandleDeviceStopAsync(HttpListenerContext context, string path)
-        {
-            if (!ValidateApiKey(context.Request))
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
-                    new { status = "error", message = "Invalid API Key" });
-                return;
-            }
-
-            if (_deviceManager == null)
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.ServiceUnavailable,
-                    new { status = "error", message = "Device manager not available" });
-                return;
-            }
-
-            try
-            {
-                var body = await ReadRequestBodyAsync(context);
-                using var doc = JsonDocument.Parse(body);
-
-                if (!doc.RootElement.TryGetProperty("deviceId", out var devId) || string.IsNullOrEmpty(devId.GetString()))
-                {
-                    await SendBadRequestAsync(context, "deviceId is required");
-                    return;
-                }
-
-                var deviceId = devId.GetString();
-                var connectionType = DetermineDeviceType(deviceId);
-
-                if (_deviceHandlers.TryGetValue(connectionType, out var handler))
-                {
-                    var result = handler.Stop(deviceId);
-                    await SendJsonResponseAsync(context, result.Success ? HttpStatusCode.OK : HttpStatusCode.BadRequest,
-                        result.Success
-                            ? new { status = "success", message = "Device stopped", deviceId }
-                            : new { status = "error", message = result.Message });
-                }
-                else
-                {
-                    await SendNotFoundAsync(context, $"No handler for device type: {connectionType}");
-                }
-            }
-            catch (JsonException)
-            {
-                await SendBadRequestAsync(context, "Invalid JSON format");
-            }
-            catch (Exception ex)
-            {
-                _logger.Error("Error stopping device", ex);
-                await SendInternalErrorAsync(context);
-            }
         }
 
         private async Task HandleServerConfigGetAsync(HttpListenerContext context, string path)
@@ -1458,66 +1272,6 @@ namespace ThisDLL.Infrastructure.Http
             }
         }
 
-        private async Task HandleSystemInfoRequestAsync(HttpListenerContext context, string path)
-        {
-            if (!ValidateApiKey(context.Request))
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
-                    new { status = "error", message = "Invalid API Key" });
-                return;
-            }
-
-            var queryString = context.Request.Url.Query;
-
-            if (string.IsNullOrEmpty(queryString) || !queryString.StartsWith("?name="))
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.BadRequest,
-                    new { status = "error", message = "Missing required parameter: name", available = _systemInfoProvider.GetAvailableNames() });
-                return;
-            }
-
-            var requestedInfo = Uri.UnescapeDataString(queryString.Substring(6));
-
-            try
-            {
-                var result = _systemInfoProvider.GetInfo(requestedInfo);
-                await SendJsonResponseAsync(context, HttpStatusCode.OK, new { status = "success", data = result });
-            }
-            catch (ArgumentException ex)
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.BadRequest,
-                    new { status = "error", message = ex.Message, available = _systemInfoProvider.GetAvailableNames() });
-            }
-        }
-
-        private async Task HandleSystemLogsRequestAsync(HttpListenerContext context, string path)
-        {
-            if (!ValidateApiKey(context.Request))
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
-                    new { status = "error", message = "Invalid API Key" });
-                return;
-            }
-
-            var count = GetCountFromQuery(context.Request.Url.Query, DefaultLogCount);
-            var logs = _logger.GetRecentLogs(count);
-            await SendJsonResponseAsync(context, HttpStatusCode.OK, new { status = "success", count = logs.Count, data = logs });
-        }
-
-        private async Task HandleSystemErrorsRequestAsync(HttpListenerContext context, string path)
-        {
-            if (!ValidateApiKey(context.Request))
-            {
-                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
-                    new { status = "error", message = "Invalid API Key" });
-                return;
-            }
-
-            var count = GetCountFromQuery(context.Request.Url.Query, DefaultLogCount);
-            var errors = _logger.GetErrors(count);
-            await SendJsonResponseAsync(context, HttpStatusCode.OK, new { status = "success", count = errors.Count, data = errors });
-        }
-
         #endregion
 
         #region Stream Handlers
@@ -1694,73 +1448,6 @@ namespace ThisDLL.Infrastructure.Http
         {
             var apiKey = request.Headers[ApiKeyHeader];
             return !string.IsNullOrEmpty(apiKey) && apiKey == _settings.ApiKey;
-        }
-
-        private List<DeviceInfo> FilterDevices(List<DeviceInfo> allDevices)
-        {
-            var deviceTypes = _settings.DeviceTypes;
-            if (deviceTypes == null || deviceTypes.Count == 0)
-                return new List<DeviceInfo>();
-
-            var keywords = deviceTypes
-                .Where(t => TypeKeywords.ContainsKey(t))
-                .SelectMany(t => TypeKeywords[t])
-                .Select(k => k.ToLowerInvariant())
-                .ToHashSet();
-
-            if (keywords.Count == 0)
-                return new List<DeviceInfo>();
-
-            return allDevices.Where(d =>
-            {
-                var searchText = $"{d.Name} {d.Description} {d.DeviceID} {d.ConnectionType}".ToLowerInvariant();
-                return keywords.Any(k => searchText.Contains(k));
-            }).ToList();
-        }
-
-        private static string NormalizeDeviceType(string deviceType)
-        {
-            if (string.IsNullOrEmpty(deviceType)) return "Unknown";
-            return TypeNameMapping.TryGetValue(deviceType, out var normalized) ? normalized : deviceType;
-        }
-
-        private string DetermineDeviceType(string deviceId)
-        {
-            // 插件引擎：直连格式（providerId::physicalId）或硬件 ID 能被插件路由 → Camera
-            if (_pluginHost != null && _pluginHost.TryResolveForDevice(deviceId, out _, out _))
-            {
-                return "Camera";
-            }
-
-            var searchText = deviceId.ToLowerInvariant();
-            
-            if (_deviceManager != null)
-            {
-                var device = _deviceManager.GetDeviceInfo(deviceId);
-                if (device != null)
-                {
-                    searchText = $"{device.Name} {device.Description} {device.ConnectionType} {device.DeviceID}".ToLowerInvariant();
-                }
-            }
-
-            foreach (var type in TypeKeywords)
-            {
-                if (type.Value.Any(k => searchText.Contains(k.ToLowerInvariant())))
-                {
-                    return TypeNameMapping.TryGetValue(type.Key, out var mapped) ? mapped : type.Key;
-                }
-            }
-
-            return "Unknown";
-        }
-
-        private string BuildStreamUrl(string deviceId)
-        {
-            var base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(deviceId))
-                .Replace("+", "-")
-                .Replace("/", "_")
-                .TrimEnd('=');
-            return $"http://localhost:{_settings.HttpPort}/stream/{base64}";
         }
 
         private static string DecodeDeviceIdFromPath(string path, string prefix)

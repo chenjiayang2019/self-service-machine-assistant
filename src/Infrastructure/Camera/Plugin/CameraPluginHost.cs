@@ -498,8 +498,12 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
             var devices = new List<CameraDeviceDescriptor>();
             if (probe != null)
             {
-                try { capabilities = probe.GetCapabilities(); } catch { }
-                try { devices = probe.Enumerate().ToList(); } catch { }
+                // 能力探测失败不阻断设备列表，但必须留痕：否则「相机能力为空」在现场无从排查
+                try { capabilities = probe.GetCapabilities(); }
+                catch (Exception ex) { _logger.Warning($"[CameraPluginHost] 插件 {plugin.Manifest.Id} 能力探测失败：{ex.Message}"); }
+
+                try { devices = probe.Enumerate().ToList(); }
+                catch (Exception ex) { _logger.Warning($"[CameraPluginHost] 插件 {plugin.Manifest.Id} 设备枚举失败：{ex.Message}"); }
             }
 
             return new

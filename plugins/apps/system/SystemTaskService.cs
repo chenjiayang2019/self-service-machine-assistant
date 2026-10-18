@@ -364,7 +364,11 @@ namespace ThisDLL.Plugin.SysMgr
                     var sys32 = Path.Combine(Environment.SystemDirectory, "shutdown.exe");
                     if (File.Exists(sys32)) exe = sys32;
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    // 退化为按 PATH 查找 shutdown.exe；留痕便于排查「关机命令找不到」
+                    _logger.Debug($"[SystemTaskService] 解析系统 shutdown.exe 路径失败，退回 PATH 查找：{ex.Message}");
+                }
 
                 var psi = new ProcessStartInfo(exe, args)
                 {

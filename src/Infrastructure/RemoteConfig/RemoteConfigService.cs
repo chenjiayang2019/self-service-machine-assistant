@@ -182,7 +182,8 @@ namespace ThisDLL.Infrastructure.RemoteConfig
             foreach (var key in MainKeys.Keys)
             {
                 object current = null;
-                try { _settings.TryGetEffective(key, out current); } catch { }
+                try { _settings.TryGetEffective(key, out current); }
+                catch (Exception ex) { _logger.Debug($"[RemoteConfig] 读取键 {key} 的当前值失败：{ex.Message}"); }
                 var isManaged = managed.Contains(key);
                 var local = isManaged ? (_settings.GetRemoteLocalBaseline(key) ?? current) : current;
                 list.Add(new { key, scope = "main", managed = isManaged, value = current, localValue = local });

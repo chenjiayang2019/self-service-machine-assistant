@@ -285,7 +285,11 @@ namespace ThisDLL.Infrastructure.Http
 
                 Send(welcome);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // 欢迎消息发不出去通常意味着客户端刚连上就断了；留 Debug 便于区分「无客户端」与「发送失败」
+                _logger?.Debug($"[WebSocket] 发送欢迎消息失败：{ex.Message}");
+            }
         }
 
         private void HandleCustomMessage(string data)

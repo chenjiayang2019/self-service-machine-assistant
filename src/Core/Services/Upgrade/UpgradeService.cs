@@ -511,7 +511,12 @@ namespace ThisDLL.Core.Services.Upgrade
                             using var content = new StringContent(payload, Encoding.UTF8, "application/json");
                             await HttpClient.PostAsync($"{baseUrl}/api/terminal/upgrade/report", content, cts.Token);
                         }
-                        catch { }
+                        catch (Exception ex)
+                        {
+                            // 升级后自检结果上报失败会被管理端视为「未回执」而重复下发任务，
+                            // 属于必须留痕的控制路径，不能静默吞掉
+                            logger?.Warning($"[Upgrade] 升级后自检结果上报失败：{ex.Message}");
+                        }
                     });
                 }
             }

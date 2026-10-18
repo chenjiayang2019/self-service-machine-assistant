@@ -42,7 +42,7 @@ fi
 
 # ---------------------------------------------------------------- 1. 源码覆盖
 echo ""
-echo "[1/4] 源码覆盖审计：有没有被 .gitignore 静默吞掉的源码"
+echo "[1/5] 源码覆盖审计：有没有被 .gitignore 静默吞掉的源码"
 
 IGNORED_SRC=$(git ls-files --others --ignored --exclude-standard -- src plugins tools 2>/dev/null \
   | grep -E '\.cs$' | grep -vE '/(obj|bin)/' || true)
@@ -65,7 +65,7 @@ fi
 
 # ---------------------------------------------------------------- 2. 密钥与数据
 echo ""
-echo "[2/4] 凭据与运行期数据审计：不该入库的文件有没有被跟踪"
+echo "[2/5] 凭据与运行期数据审计：不该入库的文件有没有被跟踪"
 
 SENSITIVE=$(git ls-files 2>/dev/null | grep -E '(\.db$|\.db-wal$|\.db-shm$|^admin/data/|\.pfx$|\.snk$|(^|/)id_rsa)' || true)
 if [ -n "$SENSITIVE" ]; then
@@ -82,13 +82,29 @@ if [ -f settings.xml ]; then
   fi
 fi
 
-# ---------------------------------------------------------------- 3. 终端构建
+# ---------------------------------------------------------------- 3. 静默异常棘轮
+echo ""
+echo "[3/5] 静默异常棘轮：catch { } 只许降不许升"
+
+# 基线：2026-10-18 治理后剩余 60 处，全部位于「释放 / 取消 / 尽力而为」路径。
+# 控制路径（网络、IO、插件探测、任务执行）禁止静默吞异常 —— 无人值守终端上「功能悄悄失效」
+# 是最难查的故障形态（本项目已被 haarcascade 缺失静默失效咬过一次）。
+SILENT_BASELINE=60
+SILENT_NOW=$(grep -rn "catch { }" --include="*.cs" src plugins 2>/dev/null | wc -l | tr -d ' ')
+if [ "${SILENT_NOW:-0}" -gt "$SILENT_BASELINE" ]; then
+  fail "静默 catch 由 $SILENT_BASELINE 增至 $SILENT_NOW：控制路径请改用 logger.Warning/Debug，或加注释说明为何可忽略"
+  grep -rn "catch { }" --include="*.cs" src plugins 2>/dev/null | tail -8 | sed 's/^/           /'
+else
+  pass "静默 catch $SILENT_NOW 处（基线 $SILENT_BASELINE）"
+fi
+
+# ---------------------------------------------------------------- 4. 终端构建
 echo ""
 if [ "$FAST" -eq 1 ]; then
-  echo "[3/4] 终端构建：--fast 模式跳过"
-  echo "[4/4] 控制中心构建：--fast 模式跳过"
+  echo "[4/5] 终端构建：--fast 模式跳过"
+  echo "[5/5] 控制中心构建：--fast 模式跳过"
 else
-  echo "[3/4] 终端构建（dotnet build -c Release）"
+  echo "[4/5] 终端构建（dotnet build -c Release）"
   if ! command -v dotnet >/dev/null 2>&1; then
     fail "未找到 dotnet，无法构建（跳过时无法发现编译错误）"
   else
@@ -102,7 +118,7 @@ else
 
   # ------------------------------------------------------------- 4. 控制中心
   echo ""
-  echo "[4/4] 控制中心构建（nuxt build）"
+  echo "[5/5] 控制中心构建（nuxt build）"
   if [ "$SKIP_ADMIN" -eq 1 ]; then
     warn "按 --no-admin 跳过"
   elif [ ! -d admin/node_modules ]; then
