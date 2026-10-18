@@ -55,6 +55,13 @@ namespace ThisDLL.Infrastructure.Http.Routing
         /// <summary>把本模块的路由登记到路由表（键格式：<c>METHOD:/path</c>，路径小写）</summary>
         public abstract void Register(IDictionary<string, HttpRouteHandler> routes);
 
+        /// <summary>
+        /// 前缀式（动态）路由：需要按路径片段分派的接口（如 /overlay/images/{id}）在此处理。
+        /// 返回 true 表示已处理。主机在精确路由未命中后按注册顺序依次询问各模块。
+        /// </summary>
+        public virtual Task<bool> TryHandleDynamic(HttpListenerContext context, string path, string pathLower)
+            => Task.FromResult(false);
+
         protected bool ValidateApiKey(HttpListenerRequest request)
         {
             var apiKey = request.Headers[ApiKeyHeader];
@@ -96,6 +103,10 @@ namespace ThisDLL.Infrastructure.Http.Routing
         protected Task SendInternalErrorAsync(HttpListenerContext context)
             => SendJsonResponseAsync(context, HttpStatusCode.InternalServerError,
                 new { status = "error", message = "Internal server error" });
+
+        protected Task SendMethodNotAllowedAsync(HttpListenerContext context)
+            => SendJsonResponseAsync(context, HttpStatusCode.MethodNotAllowed,
+                new { status = "error", message = "Method not allowed" });
 
         protected static async Task<string> ReadRequestBodyAsync(HttpListenerContext context)
         {
