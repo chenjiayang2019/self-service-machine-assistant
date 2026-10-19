@@ -1,85 +1,81 @@
 <template>
-  <div class="shell">
-    <aside class="sidebar">
+  <el-container class="shell">
+    <el-aside width="208px" class="sidebar">
       <div class="brand">
         <span class="brand-logo">自</span>
         <span class="brand-text">自助机后台</span>
       </div>
-      <nav class="sidebar-nav">
-        <NuxtLink to="/" class="nav-item">
+      <el-menu
+        :default-active="route.path"
+        router
+        class="side-menu"
+        background-color="transparent"
+        text-color="#cbd5e1"
+        active-text-color="#ffffff"
+      >
+        <el-menu-item index="/">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="7" height="7" rx="1.5" />
-            <rect x="14" y="3" width="7" height="7" rx="1.5" />
-            <rect x="3" y="14" width="7" height="7" rx="1.5" />
-            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" />
           </svg>
           <span>概览</span>
-        </NuxtLink>
-        <NuxtLink to="/devices" class="nav-item">
+        </el-menu-item>
+        <el-menu-item index="/devices">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2.5" y="4" width="19" height="13" rx="2" />
-            <path d="M8 20h8M12 17v3" />
+            <rect x="2.5" y="4" width="19" height="13" rx="2" /><path d="M8 20h8M12 17v3" />
           </svg>
           <span>设备台账</span>
-        </NuxtLink>
-        <NuxtLink to="/groups" class="nav-item">
+        </el-menu-item>
+        <el-menu-item index="/groups">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
-            <path d="M4 11h16" />
+            <path d="M4 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" /><path d="M4 11h16" />
           </svg>
           <span>设备分组</span>
-        </NuxtLink>
-        <NuxtLink to="/upgrade" class="nav-item">
+        </el-menu-item>
+        <el-menu-item index="/upgrade">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 15V3M7.5 7.5 12 3l4.5 4.5" />
-            <path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" />
+            <path d="M12 15V3M7.5 7.5 12 3l4.5 4.5" /><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" />
           </svg>
           <span>程序管理</span>
-        </NuxtLink>
-        <NuxtLink to="/nginx" class="nav-item">
+        </el-menu-item>
+        <el-menu-item index="/nginx">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="18" height="6" rx="2" />
-            <rect x="3" y="14" width="18" height="6" rx="2" />
+            <rect x="3" y="4" width="18" height="6" rx="2" /><rect x="3" y="14" width="18" height="6" rx="2" />
             <path d="M7 7h.01M7 17h.01" />
           </svg>
           <span>前端管理</span>
-        </NuxtLink>
-        <NuxtLink to="/system" class="nav-item">
+        </el-menu-item>
+        <el-menu-item index="/system">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
             <circle cx="12" cy="12" r="3.2" />
           </svg>
           <span>系统管理</span>
-        </NuxtLink>
-        <NuxtLink to="/config" class="nav-item">
+        </el-menu-item>
+        <el-menu-item index="/config">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 6h16M4 12h16M4 18h16" />
-            <circle cx="9" cy="6" r="2" />
-            <circle cx="15" cy="12" r="2" />
-            <circle cx="8" cy="18" r="2" />
+            <path d="M4 6h16M4 12h16M4 18h16" /><circle cx="9" cy="6" r="2" /><circle cx="15" cy="12" r="2" /><circle cx="8" cy="18" r="2" />
           </svg>
           <span>终端配置</span>
-        </NuxtLink>
-        <NuxtLink to="/oplog" class="nav-item">
+        </el-menu-item>
+        <el-menu-item index="/oplog">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M5 4h11l3 3v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
-            <path d="M8 10h8M8 14h8M8 18h5" />
+            <path d="M5 4h11l3 3v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" /><path d="M8 10h8M8 14h8M8 18h5" />
           </svg>
           <span>操作日志</span>
-        </NuxtLink>
-        <NuxtLink to="/logs" class="nav-item">
+        </el-menu-item>
+        <el-menu-item index="/logs">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="4" width="16" height="16" rx="2" />
-            <path d="M8 9h8M8 13h8M8 17h5" />
+            <rect x="4" y="4" width="16" height="16" rx="2" /><path d="M8 9h8M8 13h8M8 17h5" />
           </svg>
           <span>运行日志</span>
-        </NuxtLink>
-      </nav>
+        </el-menu-item>
+      </el-menu>
       <div class="sidebar-foot">控制中心 · Admin</div>
-    </aside>
+    </el-aside>
 
-    <div class="main">
-      <header class="topbar">
+    <el-container>
+      <el-header class="topbar" height="56px">
         <div class="topbar-left">
           <h1 class="topbar-title">
             {{ pageTitle }}
@@ -94,7 +90,7 @@
           <span class="user-chip"><span class="dot" />管理员</span>
           <button class="logout" @click="onLogout">退出登录</button>
         </div>
-      </header>
+      </el-header>
       <!-- 多页签：访问过的菜单保留为标签，可来回切换；配合各页 definePageMeta({keepalive:true}) 保留页面状态 -->
       <div v-if="tabs.length" class="tabbar">
         <button
@@ -109,18 +105,59 @@
           <span v-if="tabs.length > 1" class="tabbar-close" @click.stop="closeTab(t, $event)">×</span>
         </button>
       </div>
-      <main class="content">
+      <el-main class="content">
         <div class="container">
           <slot />
         </div>
-      </main>
-    </div>
-  </div>
+      </el-main>
+    </el-container>
+  </el-container>
 </template>
 
 <style scoped>
-/* 页签条：与 topbar 同底色形成连续白色头部区，底部一条分割线与内容区分开
-   （配色全部取自 assets/css/main.css 的既有变量，与全站一致） */
+.shell { height: 100vh; }
+
+/* ---------- 侧边栏（深色 workbench 风，配色沿用既有变量） ---------- */
+.sidebar {
+  background: var(--sidebar, #0f172a);
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+.brand {
+  display: flex; align-items: center; gap: 10px;
+  padding: 14px 16px;
+}
+.brand-logo {
+  width: 30px; height: 30px; border-radius: 8px;
+  background: var(--primary, #388bfd); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 15px;
+}
+.brand-text { color: #e2e8f0; font-weight: 600; font-size: 14px; }
+
+.side-menu { border-right: none; flex: 1; }
+.side-menu :deep(.el-menu-item) {
+  height: 42px; line-height: 42px;
+  margin: 2px 8px; border-radius: 6px;
+  font-size: 13.5px;
+}
+.side-menu :deep(.el-menu-item svg) { width: 16px; height: 16px; margin-right: 8px; }
+.side-menu :deep(.el-menu-item:hover) { background: rgba(255, 255, 255, 0.07); }
+.side-menu :deep(.el-menu-item.is-active) {
+  background: var(--primary, #388bfd);
+  font-weight: 600;
+}
+.sidebar-foot {
+  padding: 12px 16px;
+  color: #64748b; font-size: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* ---------- 主区 ---------- */
+.content { padding: 0; background: var(--bg, #f5f7fa); overflow: auto; }
+
+/* ---------- 页签条：与 topbar 同底色形成连续白色头部区 ---------- */
 .tabbar {
   display: flex;
   align-items: center;
@@ -135,7 +172,6 @@
 .tabbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
 .tabbar::-webkit-scrollbar-track { background: transparent; }
 
-/* 单个页签：白底胶囊，未激活用次要文字色（而不是压透明度） */
 .tabbar-item {
   display: inline-flex;
   align-items: center;
@@ -161,8 +197,6 @@
   outline: 2px solid var(--primary);
   outline-offset: 1px;
 }
-
-/* 激活页签：主色实底（AntD Pro tags-view 范式） */
 .tabbar-item.active {
   color: #fff;
   background: var(--primary);
@@ -175,8 +209,6 @@
   border-color: var(--primary-dark);
   color: #fff;
 }
-
-/* 前置小圆点：激活时纯白，未激活淡灰，便于快速定位当前页 */
 .tabbar-dot {
   width: 5px;
   height: 5px;
@@ -187,14 +219,11 @@
 }
 .tabbar-item:hover .tabbar-dot { background: var(--primary); }
 .tabbar-item.active .tabbar-dot { background: #fff; }
-
 .tabbar-text {
   max-width: 168px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-/* 关闭按钮：圆形热区，hover 变深；在蓝色激活底上同样清晰 */
 .tabbar-close {
   display: inline-flex;
   align-items: center;
@@ -214,7 +243,7 @@
   background: rgba(30, 41, 59, 0.22);
 }
 
-/* 标题后的「?」：不占地方，悬浮/聚焦才展开说明 */
+/* 标题后的「?」帮助气泡 */
 .title-help {
   position: relative;
   display: inline-flex;
@@ -310,7 +339,7 @@ function tabKey(path: string): string {
   return seg ? `/${seg}` : '/'
 }
 
-/** 路由变化时登记/更新页签（标题取 meta.title 推导出的 pageTitle） */
+/** 路由变化时登记/更新页签 */
 function syncTabs() {
   if (route.path.startsWith('/login')) return
   const key = tabKey(route.path)
@@ -325,7 +354,7 @@ function syncTabs() {
 
 watch(() => route.fullPath, syncTabs, { immediate: true })
 
-/** 页面标题后的「?」说明：由各页 definePageMeta({ help: '...' }) 提供，鼠标悬浮/键盘聚焦时展示 */
+/** 页面标题后的「?」说明：由各页 definePageMeta({ help: '...' }) 提供 */
 const helpText = computed<string>(() => {
   const v = (route.meta as any)?.help
   return typeof v === 'string' ? v : ''
