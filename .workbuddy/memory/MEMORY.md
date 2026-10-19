@@ -125,3 +125,14 @@
   5) admin 计划任务持久化（SSM-Admin2 已按受管 Node22 建好；当前是 Start-Process 分离进程在跑，会话结束可能被回收——
      若 3000 不通：管理员终端 Restart-Service Schedule 后 Start-ScheduledTask SSM-Admin2，或 start-admin.cmd 手动拉起）。
 - 验证铁律：每页改完必须 puppeteer 登录实测（curl 只见 302）；重建后**等 3000 就绪再发请求**。
+
+## 接手进度（2026-10-19 22:30，续交接清单）
+- ✅ 待办 1 完成：`/nginx` 列表页 561 → 269 行 —— 删掉旧的内联「发布 web 升级包」「更新前端配置」两个 AppModal
+  （含 web/cfg 状态、publishWeb/publishConfig/onWebFile/insertSnippet/loadConfigBaseline/diffTotal/existingGroups/
+  groupsData useFetch、diff-box/conf-editor/warn-box 等孤儿样式）；操作卡改为两个新页入口：
+  「+ 发布网页（新页）」「配置编辑（新页）」→ /nginx/publish、/nginx/config。命令按钮/状态卡/任务看板/明细弹窗原样保留。
+- 验证：`pnpm build` 通过（先 `pnpm install` 装上拉进来的 element-plus/@popperjs —— 换机器拉代码后必须先装依赖再构建）；
+  残留引用自检 11 项全 0。
+- ⚠️ **puppeteer 实测未做**（服务进程被取消）：按验证铁律，下次起 3000 后应登录实测 /nginx（列表/操作卡/看板渲染、
+  两个入口按钮跳转 /nginx/publish 与 /nginx/config、无 JS 报错）。
+- 待办 2-5 顺序不变：/system/publish、设备台账 el-table 化、分组页 hydration、admin 计划任务持久化。
