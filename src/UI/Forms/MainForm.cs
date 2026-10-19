@@ -267,7 +267,7 @@ namespace ThisDLL.UI.Forms
                     return;
                 }
 
-                if (logs.Count == _lastLogCount && LogsEqual(logs, _lastLogs))
+                if (logs.Count == _lastLogCount && MainFormLogic.LogsEqual(logs, _lastLogs))
                 {
                     return;
                 }
@@ -282,8 +282,8 @@ namespace ThisDLL.UI.Forms
                     
                     foreach (var log in logs)
                     {
-                        var level = ExtractLogLevel(log);
-                        var color = GetLogColor(level);
+                        var level = MainFormLogic.ExtractLogLevel(log);
+                        var color = MainFormLogic.GetLogColor(level);
                         
                         logTextBox.SelectionStart = logTextBox.TextLength;
                         logTextBox.SelectionLength = 0;
@@ -306,40 +306,6 @@ namespace ThisDLL.UI.Forms
                     logTextBox.Text = $"日志加载失败: {ex.Message}";
                 }
             }
-        }
-
-        private bool LogsEqual(List<string> logs1, List<string> logs2)
-        {
-            if (logs1.Count != logs2.Count) return false;
-            for (int i = 0; i < logs1.Count; i++)
-            {
-                if (logs1[i] != logs2[i]) return false;
-            }
-            return true;
-        }
-
-        private static string ExtractLogLevel(string log)
-        {
-            var levels = new[] { "[Error]", "[Warning]", "[Info]", "[Debug]" };
-            foreach (var level in levels)
-            {
-                if (log.Contains(level))
-                {
-                    return level.Trim('[', ']');
-                }
-            }
-            return "Info";
-        }
-
-        private static Color GetLogColor(string level)
-        {
-            return level switch
-            {
-                "Error" => Color.FromArgb(255, 100, 100),
-                "Warning" => Color.FromArgb(255, 200, 100),
-                "Debug" => Color.FromArgb(150, 150, 150),
-                _ => Color.FromArgb(200, 200, 200)
-            };
         }
 
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
@@ -466,17 +432,11 @@ namespace ThisDLL.UI.Forms
         /// </summary>
         private System.Drawing.Size? TryResolveWindowMaxSize()
         {
-            var w = Settings.WindowMaxWidth;
-            var h = Settings.WindowMaxHeight;
-            if (w <= 0 || h <= 0) return null;
-
-            var workArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, w, h);
-            w = Math.Min(w, workArea.Width);
-            h = Math.Min(h, workArea.Height);
-
-            w = Math.Max(w, MinimumSize.Width);
-            h = Math.Max(h, MinimumSize.Height);
-            return new System.Drawing.Size(w, h);
+            // 环境依赖（屏幕工作区 / 最小尺寸）在这里读取，规则本身在 MainFormLogic（可单测）
+            var workArea = Screen.PrimaryScreen?.WorkingArea
+                           ?? new Rectangle(0, 0, Settings.WindowMaxWidth, Settings.WindowMaxHeight);
+            return MainFormLogic.ResolveWindowMaxSize(
+                Settings.WindowMaxWidth, Settings.WindowMaxHeight, workArea.Size, MinimumSize);
         }
 
         private void SaveWindowPosition()
