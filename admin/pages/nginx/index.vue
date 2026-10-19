@@ -308,6 +308,7 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
         <button class="btn" @click="openWebModal">发布 web 升级包</button>
         <button class="btn" @click="openConfigModal">更新前端配置</button>
         <span class="sep" />
+        <button class="btn" @click="navigateTo('/nginx/publish')">+ 发布网页（新页）</button>
         <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('reload')">热加载配置</button>
         <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('restart')">重启前端服务</button>
         <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('start')">启动前端服务</button>
