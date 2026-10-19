@@ -540,29 +540,13 @@ namespace ThisDLL.Plugin.Nginx
         private void Report(string baseUrl, string deviceId, NginxTaskDto task, string stage, string result, string message = null)
         {
             if (string.IsNullOrEmpty(baseUrl) || task == null) return;
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    var payload = JsonSerializer.Serialize(new
-                    {
-                        deviceId,
-                        taskId = task.Id,
-                        type = task.Type,
-                        version = task.Version,
-                        stage,
-                        result,
-                        message
-                    }, JsonOptions);
-                    using var cts = new CancellationTokenSource(5000);
-                    using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                    await HttpClient.PostAsync($"{baseUrl}{NginxReport}", content, cts.Token);
-                }
-                catch (Exception ex)
-                {
-                    _logger.Debug($"[NginxTaskService] 结果上报失败（{stage}/{result}）：{ex.Message}");
-                }
-            });
+
+            // 传输层走公共实现，载荷（stage/result 约定）仍由本服务决定
+            PluginTaskReporter.Post(
+                HttpClient,
+                $"{baseUrl}{NginxReport}",
+                new { deviceId, taskId = task.Id, type = task.Type, version = task.Version, stage, result, message },
+                err => _logger.Debug($"[NginxTaskService] 结果上报失败（{stage}/{result}）：{err}"));
         }
 
         private static string Sanitize(string id)

@@ -1,45 +1,9 @@
 import { getDeviceNginxInfo, getLatestNginxConfigText } from '../../../utils/store'
 
-function buildDefaultTemplate(port: number, rootDir: string): string {
-  const root = rootDir.replace(/\\/g, '/')
-  return [
-    'worker_processes  1;',
-    'error_log  logs/error.log;',
-    'pid        logs/nginx.pid;',
-    '',
-    'events {',
-    '    worker_connections  1024;',
-    '}',
-    '',
-    'http {',
-    '    include       mime.types;',
-    '    default_type  application/octet-stream;',
-    '    sendfile      on;',
-    '    keepalive_timeout  65;',
-    '    client_max_body_size 200m;',
-    '',
-    '    server {',
-    `        listen       ${port};`,
-    '        server_name  localhost;',
-    `        root        ${root};`,
-    '        index       index.html index.htm;',
-    '',
-    '        # SPA 兜底：未命中文件时回退 index.html（前端路由用）',
-    '        location / {',
-    '            try_files $uri $uri/ /index.html;',
-    '        }',
-    '',
-    '        location ~* \\.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot|map)$ {',
-    '            expires 7d;',
-    '            add_header Cache-Control "public, immutable";',
-    '        }',
-    '    }',
-    '}',
-    ''
-  ].join('\n')
-}
-
-// nginx 配置基线：已发布配置 > 设备上报配置 > 内置默认模板；同时回传设备侧 nginx 运行状态
+// nginx 配置基线：已发布配置 > 设备上报配置 > 无（返回空串，页面提示用户自行编辑下发）。
+// 说明：这里**不再内置默认模板** —— 默认 conf 由终端侧 NginxManager 生成，后台只负责展示与下发。
+// 后台再维护第二份模板必然漂移：历史事故是兜底端口写死 8082，而终端早已改为 8083，
+// 结果"后台点开看到的基线"和"设备实际生效的配置"不是一回事。
 export default defineEventHandler((event) => {
   const query = getQuery(event)
   const deviceId = String(query.deviceId ?? '')
@@ -54,10 +18,8 @@ export default defineEventHandler((event) => {
   }
 
   if (!configText) {
-    const port = Number(deviceInfo?.port) || 8082
-    const rootDir = String(deviceInfo?.rootDir ?? 'wwwroot')
-    configText = buildDefaultTemplate(port, rootDir)
-    source = 'template'
+    // 已发布与设备上报都没有：如实返回「无基线」，不用后台模板冒充
+    source = 'none'
   }
 
   return {

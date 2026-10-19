@@ -446,7 +446,8 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
     <AppModal :open="cfg.open" title="更新前端配置" width="900px" @close="cfg.open = false">
       <div class="actions" style="justify-content: space-between">
         <div class="actions">
-          <span class="badge info">基线来源：{{ cfg.source === 'published' ? '最近下发' : cfg.source === 'device' ? '设备上报' : '内置模板' }}</span>
+          <span v-if="cfg.source === 'none'" class="badge off">暂无基线（可直接编辑后下发）</span>
+          <span v-else class="badge info">基线来源：{{ cfg.source === 'published' ? '最近下发' : '设备上报' }}</span>
           <select v-model="cfg.deviceId" @change="loadConfigBaseline(cfg.deviceId)">
             <option value="">从内置/最近下发配置开始</option>
             <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">以设备 {{ d.deviceId }} 配置为基线</option>

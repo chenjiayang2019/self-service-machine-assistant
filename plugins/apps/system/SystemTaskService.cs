@@ -467,29 +467,13 @@ namespace ThisDLL.Plugin.SysMgr
         private void Report(string baseUrl, string deviceId, string taskId, string type, string stage, string result, string message = null)
         {
             if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(taskId)) return;
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    var payload = JsonSerializer.Serialize(new
-                    {
-                        deviceId,
-                        taskId,
-                        type,
-                        version = "",
-                        stage,
-                        result,
-                        message
-                    }, JsonOptions);
-                    using var cts = new CancellationTokenSource(5000);
-                    using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                    await HttpClient.PostAsync($"{baseUrl}{SystemReport}", content, cts.Token);
-                }
-                catch (Exception ex)
-                {
-                    _logger.Debug($"[SystemTaskService] 结果上报失败（{stage}/{result}）：{ex.Message}");
-                }
-            });
+
+            // 传输层走公共实现，载荷（stage/result 约定）仍由本服务决定
+            PluginTaskReporter.Post(
+                HttpClient,
+                $"{baseUrl}{SystemReport}",
+                new { deviceId, taskId, type, version = "", stage, result, message },
+                err => _logger.Debug($"[SystemTaskService] 结果上报失败（{stage}/{result}）：{err}"));
         }
 
         public void Dispose()
