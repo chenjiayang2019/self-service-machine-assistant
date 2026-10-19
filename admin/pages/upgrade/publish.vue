@@ -7,13 +7,20 @@
       <el-button @click="navigateTo('/upgrade')">返回列表</el-button>
     </div>
 
-    <el-card shadow="never" style="max-width: 760px;">
-      <el-form label-width="110px">
-        <el-form-item label="版本号" required>
-          <el-input v-model="form.version" placeholder="如 2.1.2（必须大于线上版本）" style="max-width: 280px;" />
+    <el-card shadow="never" class="pub-card">
+      <el-form label-width="110px" class="pub-form">
+        <el-form-item label="版本号" required class="half">
+          <el-input v-model="form.version" placeholder="如 2.1.2（必须大于线上版本）" />
         </el-form-item>
 
-        <el-form-item label="升级包" required>
+        <el-form-item label="强更" class="half">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <el-switch v-model="form.forceUpgrade" />
+            <span class="muted" style="font-size: 12px;">开启后忽略版本比较与时间窗（仍需 scope）</span>
+          </div>
+        </el-form-item>
+
+        <el-form-item label="升级包" required class="full">
           <el-upload
             :show-file-list="false"
             :http-request="doUpload"
@@ -36,7 +43,7 @@
           </el-upload>
         </el-form-item>
 
-        <el-form-item label="发布范围" required>
+        <el-form-item label="发布范围" required class="full">
           <el-radio-group v-model="form.scopeType">
             <el-radio-button value="deviceIds">指定设备</el-radio-button>
             <el-radio-button value="groups">按分组</el-radio-button>
@@ -44,19 +51,19 @@
           </el-radio-group>
         </el-form-item>
 
-        <el-form-item v-if="form.scopeType === 'deviceIds'" label="选择设备">
+        <el-form-item v-if="form.scopeType === 'deviceIds'" label="选择设备" class="full">
           <el-select v-model="form.deviceIds" multiple filterable placeholder="搜索并选择设备" style="width: 100%;">
             <el-option v-for="d in devices" :key="d.deviceId" :value="d.deviceId" :label="`${d.deviceName || d.deviceId}（${d.deviceId}）`" />
           </el-select>
         </el-form-item>
 
-        <el-form-item v-if="form.scopeType === 'groups'" label="选择分组">
+        <el-form-item v-if="form.scopeType === 'groups'" label="选择分组" class="full">
           <el-select v-model="form.groups" multiple placeholder="选择分组" style="width: 100%;">
             <el-option v-for="g in groupNames" :key="g" :value="g" :label="g" />
           </el-select>
         </el-form-item>
 
-        <el-form-item label="执行时间窗">
+        <el-form-item label="执行时间窗" class="full">
           <div style="display: flex; gap: 8px; align-items: center;">
             <el-date-picker v-model="form.windowStart" type="datetime" placeholder="最早（可选）" style="width: 200px;" />
             <span class="muted">至</span>
@@ -65,12 +72,7 @@
           <div class="muted" style="font-size: 12px; margin-top: 4px;">留空 = 不限时间；强更任务在窗口内执行</div>
         </el-form-item>
 
-        <el-form-item label="强更">
-          <el-switch v-model="form.forceUpgrade" />
-          <span class="muted" style="margin-left: 10px; font-size: 12px;">开启后忽略版本比较与时间窗（仍需 scope）</span>
-        </el-form-item>
-
-        <el-form-item label="发布说明">
+        <el-form-item label="发布说明" class="full">
           <el-input v-model="form.releaseNote" type="textarea" :rows="3" maxlength="200" show-word-limit placeholder="给运维看的一句话说明" />
         </el-form-item>
       </el-form>
@@ -187,4 +189,10 @@ async function submit() {
 .page-head .muted { font-size: 13px; }
 .mono { font-family: ui-monospace, monospace; }
 .muted { color: var(--muted, #94a3b8); }
+</style>
+<style scoped>
+/* 铺满全宽 + 双列表单：短字段并排，长字段独占一行 */
+.pub-card { width: 100%; }
+.pub-form { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
+.pub-form :deep(.el-form-item.full) { grid-column: 1 / -1; }
 </style>
