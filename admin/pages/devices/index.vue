@@ -3,7 +3,13 @@ definePageMeta({ keepalive: true , help: '全部注册终端及其实时状态�
 import { deviceLabel, fmtAgo, fmtTime } from '~/composables/useFormat'
 
 const { $api } = useNuxtApp()
-const { data, refresh } = await useFetch<any>('/api/admin/devices', { default: () => null, $fetch: $api })
+const showDeleted = ref(false)
+const { data, refresh } = await useFetch<any>('/api/admin/devices', {
+  default: () => null,
+  $fetch: $api,
+  query: () => ({ includeDeleted: showDeleted.value ? '1' : '' }),
+  watch: [showDeleted]
+})
 const { data: tasksData } = await useFetch<any>('/api/admin/upgrade/tasks', { default: () => null, $fetch: $api })
 
 useHead({ title: '设备台账 - 自助机后台管理系统' })
@@ -67,6 +73,24 @@ const clearSelection = () => { selected.value = new Set() }
 // ---------- 批量分组 ----------
 const groupDraft = ref('')
 const bulkBusy = ref(false)
+
+async function bulkSoftDelete(restore: boolean) {
+  const ids = [...selected.value]
+  if (!ids.length) { notify('请先勾选设备', false); return }
+  if (!restore && !window.confirm(`将所选 ${ids.length} 台设备标记为已删除？\n（逻辑删除：不删数据、不删上报历史，随时可恢复）`)) return
+  bulkBusy.value = true
+  try {
+    const r: any = await $api('/api/admin/devices/bulk-delete', { method: 'POST', body: { deviceIds: ids, restore } })
+    if (r.code !== 0) throw new Error(r.message || '操作失败')
+    notify(`${restore ? '已恢复' : '已逻辑删除'} ${r?.data?.updated ?? ids.length} 台设备`)
+    selected.value = new Set()
+    await refresh()
+  } catch (e: any) {
+    notify(e?.data?.message ?? e?.message ?? '操作失败', false)
+  } finally {
+    bulkBusy.value = false
+  }
+}
 
 async function applyBulkGroup(group: string) {
   const ids = [...selected.value]
@@ -180,6 +204,9 @@ async function publishUpgrade() {
       </select>
       <button class="btn ghost" @click="refresh()">刷新</button>
       <span class="spacer" />
+      <label class="muted" style="display: flex; align-items: center; gap: 6px; margin-right: 10px;">
+        <input v-model="showDeleted" type="checkbox" /> 显示已删除
+      </label>
       <span class="muted">共 {{ filtered.length }} / {{ all.length }} 台</span>
     </div>
 
@@ -188,6 +215,11 @@ async function publishUpgrade() {
       <input v-model="groupDraft" class="input" placeholder="分组名，如：华北区" />
       <button class="btn" :disabled="bulkBusy" @click="applyBulkGroup(groupDraft)">归入该分组</button>
       <button class="btn ghost" :disabled="bulkBusy" @click="applyBulkGroup('')">移出分组</button>
+
+      <span class="sep" />
+
+      <button class="btn ghost" :disabled="bulkBusy" @click="bulkSoftDelete(false)">逻辑删除</button>
+      <button class="btn ghost" :disabled="bulkBusy" @click="bulkSoftDelete(true)">恢复</button>
 
       <span class="sep" />
 
@@ -227,7 +259,10 @@ async function publishUpgrade() {
           <tbody>
             <tr v-for="d in paged" :key="d.deviceId">
               <td><input type="checkbox" :checked="selected.has(d.deviceId)" @change="toggle(d.deviceId)" /></td>
-              <td>{{ deviceLabel(d) }}</td>
+              <td>
+                {{ deviceLabel(d) }}
+                <span v-if="d.deletedAt" class="badge off" style="margin-left: 6px;">已删除</span>
+              </td>
               <td class="mono">{{ d.deviceId }}</td>
               <td><StatusBadge :status="d.online ? 'online' : 'offline'" :label="d.online ? '在线' : '离线'" /></td>
               <td class="mono">v{{ d.appVersion || '-' }}</td>

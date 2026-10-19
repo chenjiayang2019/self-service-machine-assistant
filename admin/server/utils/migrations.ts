@@ -238,6 +238,13 @@ export const MIGRATIONS: Migration[] = [
       INSERT OR IGNORE INTO device_groups (name, note, created_at)
         SELECT DISTINCT group_name, '', datetime('now') FROM devices WHERE group_name <> '';
     `
+  },
+  {
+    version: 5,
+    name: 'device-soft-delete',
+    // 设备台账的「删除」改为逻辑删除：只写 deleted_at，列表默认过滤。
+    // 终端仍在上报也不会"复活"——上报 upsert 只更新 last_seen/app_version/latest_report，不碰 deleted_at。
+    sql: `ALTER TABLE devices ADD COLUMN deleted_at TEXT;`
   }
 ]
 

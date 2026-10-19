@@ -72,11 +72,13 @@ export function isDeviceOnline(lastSeen: string): boolean {
   return Date.now() - new Date(lastSeen).getTime() < 3 * 60_000
 }
 
-export function listDevices(): DeviceView[] {
+export function listDevices(includeDeleted = false): DeviceView[] {
   const rows = db.prepare(`
-    SELECT d.device_id, d.first_seen, d.last_seen, d.app_version, d.group_name, d.latest_report,
+    SELECT d.device_id, d.first_seen, d.last_seen, d.app_version, d.group_name, d.latest_report, d.deleted_at,
            (SELECT COUNT(*) FROM device_reports r WHERE r.device_id = d.device_id) AS report_count
-    FROM devices d ORDER BY d.last_seen DESC
+    FROM devices d
+    ${includeDeleted ? '' : 'WHERE d.deleted_at IS NULL'}
+    ORDER BY d.last_seen DESC
   `).all() as any[]
 
   return rows.map(r => {
@@ -86,6 +88,7 @@ export function listDevices(): DeviceView[] {
       deviceName: latest?.deviceName ?? '',
       appVersion: r.app_version,
       group: r.group_name,
+      deletedAt: r.deleted_at ?? null,
       firstSeen: r.first_seen,
       lastSeen: r.last_seen,
       online: isDeviceOnline(r.last_seen),
@@ -170,6 +173,26 @@ export function updateDeviceGroup(deviceId: string, group: string): boolean {
 }
 
 // 批量设置分组（按 deviceId 列表）
+/**
+ * 逻辑删除设备：只写 deleted_at，**不删除任何行**（设备上报历史、升级记录都保留）。
+ * 终端继续上报也不会复活（上报 upsert 不碰 deleted_at），需要恢复走 restoreDevices。
+ */
+export function softDeleteDevices(deviceIds: string[]): number {
+  const stmt = db.prepare('UPDATE devices SET deleted_at = ? WHERE device_id = ? AND deleted_at IS NULL')
+  const now = new Date().toISOString()
+  let n = 0
+  for (const id of deviceIds.filter(Boolean)) n += stmt.run(now, id).changes
+  return n
+}
+
+/** 恢复逻辑删除的设备（只清 deleted_at） */
+export function restoreDevices(deviceIds: string[]): number {
+  const stmt = db.prepare('UPDATE devices SET deleted_at = NULL WHERE device_id = ? AND deleted_at IS NOT NULL')
+  let n = 0
+  for (const id of deviceIds.filter(Boolean)) n += stmt.run(id).changes
+  return n
+}
+
 export function bulkSetGroup(deviceIds: string[], group: string): number {
   const stmt = db.prepare('UPDATE devices SET group_name = ? WHERE device_id = ?')
   let n = 0
