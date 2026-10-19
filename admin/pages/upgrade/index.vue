@@ -241,7 +241,8 @@ async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
         </select>
         <span class="muted">共 {{ filteredTasks.length }} 个任务</span>
         <span class="spacer" />
-        <button class="btn ghost" @click="refreshTasks()">刷新</button>
+        <button class="btn" @click="navigateTo('/upgrade/publish')">+ 发布升级（新页）</button>
+      <button class="btn ghost" @click="refreshTasks()">刷新</button>
       </div>
       <div v-if="pagedTasks.length" class="table-wrap">
         <table class="table">
