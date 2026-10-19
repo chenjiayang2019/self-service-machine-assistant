@@ -194,22 +194,59 @@ namespace ThisDLL.Infrastructure.RemoteConfig
             {
                 var specs = PluginKeys[pluginId];
                 pluginOverrides.TryGetValue(pluginId, out var overrides);
+                var localValues = LoadPluginLocalValues(pluginId);
                 foreach (var prop in specs.Keys)
                 {
                     var fullKey = $"plugin.{pluginId}.{prop}";
-                    object value = null;
-                    if (overrides != null && overrides.TryGetValue(prop, out var ov)) value = ov;
+                    object remoteValue = null;
+                    var isManaged = overrides != null && overrides.TryGetValue(prop, out remoteValue);
+                    object localValue = null;
+                    if (localValues != null && localValues.TryGetValue(prop, out var lv)) localValue = lv;
+
                     list.Add(new
                     {
                         key = fullKey,
                         scope = "plugin",
-                        managed = overrides != null && overrides.ContainsKey(prop),
-                        value,
-                        localValue = (object)null // 插件侧本地值在插件 config.json 内，此处不回显，UI 显示"本地配置"
+                        managed = isManaged,
+                        // 当前生效值：控制中心下发优先，否则取插件本地 config.json（原先恒为 null，管理页看不到插件实际值）
+                        value = isManaged ? remoteValue : localValue,
+                        localValue
                     });
                 }
             }
             return list;
+        }
+
+        /// <summary>
+        /// 读取插件本地 config.json 的键值，供管理页展示「当前生效值 / 本地值」。
+        /// 读不到或格式异常一律返回 null —— 纯展示用途，绝不影响配置拉取。
+        /// </summary>
+        private static Dictionary<string, object> LoadPluginLocalValues(string pluginId)
+        {
+            try
+            {
+                var path = Path.Combine(AppContext.BaseDirectory, "plugins", "apps", pluginId, "config.json");
+                if (!File.Exists(path)) return null;
+
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+
+                var map = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                foreach (var p in doc.RootElement.EnumerateObject())
+                {
+                    map[p.Name] = p.Value.ValueKind switch
+                    {
+                        JsonValueKind.True => (object)true,
+                        JsonValueKind.False => false,
+                        JsonValueKind.Number => p.Value.TryGetInt64(out var l) ? l : p.Value.GetDouble(),
+                        JsonValueKind.String => p.Value.GetString(),
+                        JsonValueKind.Null => null,
+                        _ => p.Value.GetRawText()
+                    };
+                }
+                return map;
+            }
+            catch { return null; }
         }
 
         /// <summary>

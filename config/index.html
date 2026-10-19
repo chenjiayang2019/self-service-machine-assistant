@@ -910,6 +910,7 @@
                         <input id="setKioskAddress" type="text" placeholder="http://192.168.1.100:8080" />
                     </div>
                 </div>
+                <div id="kioskAutoFillHint" class="set-hint" style="display:none; margin-top:10px; color:#2563eb;"></div>
             </div>
 
             <div class="section-title">设备类型</div>
@@ -1371,7 +1372,51 @@
             }
         }
 
+        // 最近一次拉到的配置快照（供「启动与显示」自动填写使用）
+        let lastRemoteSnapshot = null;
+
+        /**
+         * 前端（nginx）插件启用时，把「启动与显示」的全屏开关与地址自动填上。
+         * 只在地址为空时填写（不覆盖用户已配置的值）；填完需点「保存」才生效——不做静默保存。
+         */
+        async function autoFillKioskFromPlugin() {
+            try {
+                // 懒加载：不依赖用户先打开「终端配置」tab，否则快照为空时永远不触发
+                if (!lastRemoteSnapshot) {
+                    try {
+                        const res = await fetch('/system/remote-config', { headers: authHeaders() });
+                        const json = await res.json();
+                        if (json && json.data) lastRemoteSnapshot = json.data;
+                    } catch (e) { /* 取不到就不填 */ }
+                }
+
+                const keys = (lastRemoteSnapshot && Array.isArray(lastRemoteSnapshot.allKeys)) ? lastRemoteSnapshot.allKeys : [];
+                const enabledItem = keys.find(k => k.key === 'plugin.nginx.enabled');
+                const enabled = !!enabledItem && (enabledItem.value === true || enabledItem.value === 'true');
+                if (!enabled) return;
+
+                const addr = document.getElementById('setKioskAddress');
+                const kiosk = document.getElementById('setKiosk');
+                if (!addr || !kiosk) return;
+                if ((addr.value || '').trim()) return; // 已有值，不覆盖
+
+                const portItem = keys.find(k => k.key === 'plugin.nginx.port');
+                const port = Number(portItem && portItem.value) || 8083;
+                const url = 'http://localhost:' + port + '/';
+
+                addr.value = url;
+                kiosk.checked = true;
+
+                const hint = document.getElementById('kioskAutoFillHint');
+                if (hint) {
+                    hint.style.display = '';
+                    hint.textContent = '前端插件已启用：已自动填写全屏地址 ' + url + '（点「保存」后生效）';
+                }
+            } catch (e) { /* 自动填写失败不影响其它渲染 */ }
+        }
+
         function renderRemoteConfig(body, d) {
+            lastRemoteSnapshot = d;
             // 全量配置项（allKeys 来自终端契约表的完整键清单）；缺省时回退到"仅已接管项"
             let rows = [];
             if (Array.isArray(d.allKeys) && d.allKeys.length) {
@@ -2348,6 +2393,8 @@
                 document.getElementById('setAutoOpenBrowser').checked = !!d.autoOpenBrowser;
                 document.getElementById('setKiosk').checked = !!d.isKioskMode;
                 document.getElementById('setKioskAddress').value = d.kioskAddress || '';
+                // 表单填充完成后再自动补全：否则先填的值会被这里的赋值覆盖
+                autoFillKioskFromPlugin();
                 document.getElementById('setShowConnectionToast').checked = !(d.notification && d.notification.showConnectionToast === false);
                 buildDeviceTypeChecks(d.deviceTypes || []);
                 savedApiKey = d.apiKey;
