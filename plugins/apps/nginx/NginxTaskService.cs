@@ -546,7 +546,8 @@ namespace ThisDLL.Plugin.Nginx
                 HttpClient,
                 $"{baseUrl}{NginxReport}",
                 new { deviceId, taskId = task.Id, type = task.Type, version = task.Version, stage, result, message },
-                err => _logger.Debug($"[NginxTaskService] 结果上报失败（{stage}/{result}）：{err}"));
+                // 上报失败=后台永远看不到这条结果（任务停在执行中），必须是 Warning 而非 Debug
+                err => _logger.Warning($"[NginxTaskService] 结果上报失败（{stage}/{result}）：{err}"));
         }
 
         private static string Sanitize(string id)

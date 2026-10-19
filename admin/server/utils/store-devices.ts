@@ -72,19 +72,34 @@ export function isDeviceOnline(lastSeen: string): boolean {
   return Date.now() - new Date(lastSeen).getTime() < 3 * 60_000
 }
 
-/** 设备所属分组（成员表 ∪ 遗留 group_name）；表未建时返回空数组（迁移前不影响列表） */
-function memberGroups(deviceId: string): string[] {
-  try {
-    const rows = db.prepare(`
-      SELECT group_name FROM device_group_members WHERE device_id = ?
-      UNION
-      SELECT group_name FROM devices WHERE device_id = ? AND group_name <> ''
-      ORDER BY group_name
-    `).all(deviceId, deviceId) as any[]
-    return rows.map(r => String(r.group_name))
-  } catch {
-    return []
+/**
+ * 一次性取出全量「设备 → 分组集合」映射（两条 SQL，替代逐台 memberGroups 的 N+1）。
+ * listDevices 被 /api/admin/devices、/nginx/status、/system/status 共用，
+ * 设备一多（>几百台）逐台两条查询会明显拖慢这些接口。
+ * 并集语义与 memberGroups 保持一致：成员表 ∪ 遗留 group_name，按名排序去重。
+ */
+function buildGroupsByDevice(): Map<string, string[]> {
+  const map = new Map<string, Set<string>>()
+  const add = (deviceId: string, group: string) => {
+    if (!group) return
+    let set = map.get(deviceId)
+    if (!set) { set = new Set(); map.set(deviceId, set) }
+    set.add(group)
   }
+
+  try {
+    const members = db.prepare('SELECT device_id, group_name FROM device_group_members').all() as any[]
+    for (const m of members) add(String(m.device_id), String(m.group_name ?? ''))
+  } catch {
+    // 表未建（迁移前）：跳过，仅用遗留 group_name
+  }
+
+  const legacy = db.prepare("SELECT device_id, group_name FROM devices WHERE group_name IS NOT NULL AND group_name <> ''").all() as any[]
+  for (const d of legacy) add(String(d.device_id), String(d.group_name))
+
+  const result = new Map<string, string[]>()
+  for (const [deviceId, set] of map) result.set(deviceId, Array.from(set).sort())
+  return result
 }
 
 export function listDevices(includeDeleted = false): DeviceView[] {
@@ -96,6 +111,8 @@ export function listDevices(includeDeleted = false): DeviceView[] {
     ORDER BY d.last_seen DESC
   `).all() as any[]
 
+  const groupsByDevice = buildGroupsByDevice()
+
   return rows.map(r => {
     const latest = parseLatest(r.latest_report)
     return {
@@ -103,7 +120,7 @@ export function listDevices(includeDeleted = false): DeviceView[] {
       deviceName: latest?.deviceName ?? '',
       appVersion: r.app_version,
       group: r.group_name,
-      groups: memberGroups(r.device_id),
+      groups: groupsByDevice.get(r.device_id) ?? [],
       deletedAt: r.deleted_at ?? null,
       firstSeen: r.first_seen,
       lastSeen: r.last_seen,

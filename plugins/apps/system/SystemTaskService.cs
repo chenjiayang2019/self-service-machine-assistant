@@ -472,7 +472,8 @@ namespace ThisDLL.Plugin.SysMgr
                 HttpClient,
                 $"{baseUrl}{SystemReport}",
                 new { deviceId, taskId, type, version = "", stage, result, message },
-                err => _logger.Debug($"[SystemTaskService] 结果上报失败（{stage}/{result}）：{err}"));
+                // 上报失败=后台永远看不到这条结果（任务停在执行中），必须是 Warning 而非 Debug
+                err => _logger.Warning($"[SystemTaskService] 结果上报失败（{stage}/{result}）：{err}"));
         }
 
         public void Dispose()

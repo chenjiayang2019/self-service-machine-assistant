@@ -15,6 +15,29 @@ export interface DeviceGroupRow {
   deviceCount: number
 }
 
+/**
+ * 全部分组 → 活跃设备数（一条聚合 SQL，替代逐组两次查询的 N+1）。
+ * 口径与 listGroupDeviceIds 一致：成员表 ∪ 遗留 group_name，排除已逻辑删除设备，按设备去重。
+ */
+function countDevicesByGroup(): Map<string, number> {
+  const rows = db.prepare(`
+    SELECT group_name, COUNT(DISTINCT device_id) AS n FROM (
+      SELECT m.group_name AS group_name, m.device_id AS device_id
+      FROM device_group_members m
+      JOIN devices d ON d.device_id = m.device_id AND d.deleted_at IS NULL
+      UNION
+      SELECT d.group_name AS group_name, d.device_id AS device_id
+      FROM devices d
+      WHERE d.group_name IS NOT NULL AND d.group_name <> '' AND d.deleted_at IS NULL
+    )
+    GROUP BY group_name
+  `).all() as any[]
+
+  const map = new Map<string, number>()
+  for (const r of rows) map.set(String(r.group_name), Number(r.n ?? 0))
+  return map
+}
+
 /** 分组列表（不含软删）+ 每组设备数 */
 export function listDeviceGroups(): DeviceGroupRow[] {
   const rows = db.prepare(`
@@ -24,12 +47,14 @@ export function listDeviceGroups(): DeviceGroupRow[] {
     ORDER BY g.created_at ASC, g.name ASC
   `).all() as any[]
 
+  const counts = countDevicesByGroup()
+
   return rows.map(r => ({
     name: String(r.name),
     note: r.note ?? '',
     createdAt: r.created_at,
     // 人数来自「成员表 ∪ 遗留 group_name」的并集（多分组），并排除已逻辑删除的设备
-    deviceCount: listGroupDeviceIds(String(r.name)).length
+    deviceCount: counts.get(String(r.name)) ?? 0
   }))
 }
 
@@ -69,10 +94,28 @@ export function updateDeviceGroupInfo(
 
     db.exec('BEGIN')
     try {
+      // 受影响设备数（去重）：devices 的主分组与成员表都可能含旧组名，同一台设备只能算一次
+      const affected = Number((db.prepare(`
+        SELECT COUNT(*) AS n FROM (
+          SELECT device_id FROM devices WHERE group_name = ?
+          UNION
+          SELECT device_id FROM device_group_members WHERE group_name = ?
+        )
+      `).get(oldName, oldName) as any)?.n ?? 0)
+
       db.prepare('UPDATE device_groups SET name = ?, note = ? WHERE name = ?').run(newName, next.note ?? '', oldName)
-      const changes = db.prepare('UPDATE devices SET group_name = ? WHERE group_name = ?').run(newName, oldName).changes
+      db.prepare('UPDATE devices SET group_name = ? WHERE group_name = ?').run(newName, oldName)
+      // 成员表必须同步改名：所有读取都走「成员表 ∪ group_name」并集，
+      // 漏掉这里会出现"改名后设备仍挂在旧分组"（统计/筛选/下发范围全部错乱）。
+      // 排除目标组里已存在同名成员的情况，避免主键冲突导致整笔改名回滚。
+      db.prepare(`
+        UPDATE device_group_members SET group_name = ?
+        WHERE group_name = ?
+          AND device_id NOT IN (SELECT device_id FROM device_group_members WHERE group_name = ?)
+      `).run(newName, oldName, newName)
+
       db.exec('COMMIT')
-      return { ok: true, renamedDevices: Number(changes ?? 0) }
+      return { ok: true, renamedDevices: affected }
     } catch (e) {
       db.exec('ROLLBACK')
       throw e
@@ -98,6 +141,7 @@ export function listDeviceGroupsOf(deviceId: string): string[] {
 export function listGroupDeviceIds(groupName: string): string[] {
   const rows = db.prepare(`
     SELECT m.device_id FROM device_group_members m
+    JOIN devices d ON d.device_id = m.device_id AND d.deleted_at IS NULL
     WHERE m.group_name = ?
     UNION
     SELECT d.device_id FROM devices d WHERE d.group_name = ? AND d.deleted_at IS NULL
@@ -133,10 +177,16 @@ export function setDeviceGroups(deviceId: string, groups: string[]): string[] {
 
 /** 软删分组：组内还有设备时拒绝；只写 deleted_at，不物理删除 */
 export function softDeleteDeviceGroup(name: string): { ok: boolean; error?: string } {
-  const n = listGroupDeviceIds(name).filter(id => {
-    const row = db.prepare('SELECT deleted_at FROM devices WHERE device_id = ?').get(id) as any
-    return !row?.deleted_at
-  }).length
+  // 直接数活跃设备（一条 SQL），不再先拉全量 id 再逐台查 deleted_at
+  const row = db.prepare(`
+    SELECT COUNT(*) AS n FROM devices d
+    WHERE d.deleted_at IS NULL
+      AND (
+        d.device_id IN (SELECT device_id FROM device_group_members WHERE group_name = ?)
+        OR d.group_name = ?
+      )
+  `).get(name, name) as any
+  const n = Number(row?.n ?? 0)
   if (n > 0) return { ok: false, error: `分组内还有 ${n} 台设备，请先移出后再删除` }
 
   const info = db.prepare('UPDATE device_groups SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL')
