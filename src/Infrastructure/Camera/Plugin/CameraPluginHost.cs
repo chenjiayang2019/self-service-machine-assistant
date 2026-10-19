@@ -33,7 +33,6 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
         private readonly Logger _logger;
         private readonly List<LoadedPlugin> _plugins = new();
         private readonly Dictionary<string, ICameraProvider> _probes = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Regex> _regexCache = new(StringComparer.OrdinalIgnoreCase);
         private readonly object _sync = new();
 
         public string PluginsRoot { get; }
@@ -185,11 +184,10 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
                     var id = plugin.Manifest.Id;
 
                     // 直连格式：providerId::physicalId
-                    var prefix = id + "::";
-                    if (deviceId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    if (CameraPluginHostLogic.TryMatchDirectId(deviceId, id, out var directPhysicalId))
                     {
                         providerId = id;
-                        physicalId = deviceId.Substring(prefix.Length);
+                        physicalId = directPhysicalId;
                         return true;
                     }
 
@@ -265,7 +263,7 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
             var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var d in raw)
             {
-                var key = NormalizePnpInstance(d.HardwareId ?? d.PhysicalId ?? "");
+                var key = CameraPluginHostLogic.NormalizePnpInstance(d.HardwareId ?? d.PhysicalId ?? "");
                 if (!string.IsNullOrEmpty(key))
                 {
                     if (seen.TryGetValue(key, out var idx))
@@ -299,28 +297,8 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
         }
 
         /// <summary>
-        /// 将各后端给出的设备硬件 ID 归一化为可比较的 PnP 实例键：
-        /// dshow/WMI 给的是 "USB\VID_xxxx&PID_xxxx&MI_xx\实例"（反斜杠、无 GUID），
-        /// winrt 给的是 "\\?\USB#VID_xxxx&PID_xxxx#MI_xx#实例#{类别GUID}\GLOBAL"（# 分隔、带类别 GUID 与 GLOBAL 后缀）。
-        /// 二者归一化后指向同一颗物理设备，从而能跨插件去重。无法识别的返回空串（交由调用方原样保留）。
+        /// 将各后端给出的设备硬件 ID 归一化为可比较的 PnP 实例键。规则实现见 CameraPluginHostLogic（可单测）。
         /// </summary>
-        private static string NormalizePnpInstance(string raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            var s = raw.Trim().ToUpperInvariant();
-            // 去掉类别 GUID 段（形如 {24E552D7-...}）
-            s = Regex.Replace(s, @"\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}", "");
-            // # 与 \ 统一为 \
-            s = s.Replace('#', '\\');
-            // 去掉 \\?\ 前缀
-            if (s.StartsWith("\\\\?\\", StringComparison.Ordinal)) s = s.Substring(4);
-            // 去掉 \GLOBAL 后缀
-            if (s.EndsWith("\\GLOBAL", StringComparison.Ordinal)) s = s.Substring(0, s.Length - 7);
-            // 压缩多余分隔符并去首尾 \
-            s = Regex.Replace(s, @"\\+", "\\").Trim('\\');
-            // 仅当含 USB 实例特征时视为可去重键，避免误并无关设备
-            return s.Contains("VID_") && s.Contains("PID_") ? s : string.Empty;
-        }
 
         /// <summary>
         /// 聚合所有已加载插件的真实采集能力（分辨率/帧率并集去重，跨插件缓存）。
@@ -402,14 +380,7 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
 
         private static (int Width, int Height) ParseRes(string resolution)
         {
-            var parts = resolution.Split('x');
-            if (parts.Length == 2 &&
-                int.TryParse(parts[0], out var w) &&
-                int.TryParse(parts[1], out var h))
-            {
-                return (w, h);
-            }
-            return (0, 0);
+            return CameraPluginHostLogic.ParseResolution(resolution);
         }
 
         /// <summary>获取插件声明的设置页 URL（未声明返回 null）</summary>
@@ -566,26 +537,11 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
 
         private bool MatchesHardwareIds(CameraPluginManifest manifest, string deviceId)
         {
-            if (manifest.MatchHardwareIds == null || manifest.MatchHardwareIds.Length == 0) return false;
-
-            foreach (var pattern in manifest.MatchHardwareIds)
-            {
-                try
-                {
-                    if (!_regexCache.TryGetValue(pattern, out var regex))
-                    {
-                        regex = new Regex("^" + Regex.Escape(pattern).Replace(@"\*", ".*") + "$",
-                            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-                        _regexCache[pattern] = regex;
-                    }
-                    if (regex.IsMatch(deviceId)) return true;
-                }
-                catch (ArgumentException ex)
-                {
-                    _logger.Warning($"[PluginHost] 无效的硬件匹配规则 '{pattern}'：{ex.Message}");
-                }
-            }
-            return false;
+            // 规则与缓存在 CameraPluginHostLogic（可单测），这里只负责把无效规则记进日志
+            return CameraPluginHostLogic.MatchesAnyHardwareId(
+                manifest.MatchHardwareIds,
+                deviceId,
+                err => _logger.Warning($"[PluginHost] 无效的硬件匹配规则 '{err}'"));
         }
 
         private void ClearProbes()
