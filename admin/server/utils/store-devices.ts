@@ -72,6 +72,21 @@ export function isDeviceOnline(lastSeen: string): boolean {
   return Date.now() - new Date(lastSeen).getTime() < 3 * 60_000
 }
 
+/** 设备所属分组（成员表 ∪ 遗留 group_name）；表未建时返回空数组（迁移前不影响列表） */
+function memberGroups(deviceId: string): string[] {
+  try {
+    const rows = db.prepare(`
+      SELECT group_name FROM device_group_members WHERE device_id = ?
+      UNION
+      SELECT group_name FROM devices WHERE device_id = ? AND group_name <> ''
+      ORDER BY group_name
+    `).all(deviceId, deviceId) as any[]
+    return rows.map(r => String(r.group_name))
+  } catch {
+    return []
+  }
+}
+
 export function listDevices(includeDeleted = false): DeviceView[] {
   const rows = db.prepare(`
     SELECT d.device_id, d.first_seen, d.last_seen, d.app_version, d.group_name, d.latest_report, d.deleted_at,
@@ -88,6 +103,7 @@ export function listDevices(includeDeleted = false): DeviceView[] {
       deviceName: latest?.deviceName ?? '',
       appVersion: r.app_version,
       group: r.group_name,
+      groups: memberGroups(r.device_id),
       deletedAt: r.deleted_at ?? null,
       firstSeen: r.first_seen,
       lastSeen: r.last_seen,

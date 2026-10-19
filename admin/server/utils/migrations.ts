@@ -245,6 +245,24 @@ export const MIGRATIONS: Migration[] = [
     // 设备台账的「删除」改为逻辑删除：只写 deleted_at，列表默认过滤。
     // 终端仍在上报也不会"复活"——上报 upsert 只更新 last_seen/app_version/latest_report，不碰 deleted_at。
     sql: `ALTER TABLE devices ADD COLUMN deleted_at TEXT;`
+  },
+  {
+    version: 6,
+    name: 'device-group-members',
+    // 一台设备可属于**多个**分组：新增多对多成员表。
+    // 首次迁移把 devices.group_name 全部回填为成员，保证老的单分组归属不丢。
+    // devices.group_name 继续保留，作为"主分组"（升级/前端按 groups 作用域下发时仍按它匹配）。
+    sql: `
+      CREATE TABLE IF NOT EXISTS device_group_members (
+        device_id  TEXT NOT NULL,
+        group_name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (device_id, group_name)
+      );
+      CREATE INDEX IF NOT EXISTS idx_dgm_group ON device_group_members(group_name);
+      INSERT OR IGNORE INTO device_group_members (device_id, group_name, created_at)
+        SELECT device_id, group_name, datetime('now') FROM devices WHERE group_name <> '';
+    `
   }
 ]
 

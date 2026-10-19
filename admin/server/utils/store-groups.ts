@@ -18,8 +18,7 @@ export interface DeviceGroupRow {
 /** 分组列表（不含软删）+ 每组设备数 */
 export function listDeviceGroups(): DeviceGroupRow[] {
   const rows = db.prepare(`
-    SELECT g.name, g.note, g.created_at,
-           (SELECT COUNT(1) FROM devices d WHERE d.group_name = g.name AND d.deleted_at IS NULL) AS device_count
+    SELECT g.name, g.note, g.created_at
     FROM device_groups g
     WHERE g.deleted_at IS NULL
     ORDER BY g.created_at ASC, g.name ASC
@@ -29,7 +28,8 @@ export function listDeviceGroups(): DeviceGroupRow[] {
     name: String(r.name),
     note: r.note ?? '',
     createdAt: r.created_at,
-    deviceCount: Number(r.device_count ?? 0)
+    // 人数来自「成员表 ∪ 遗留 group_name」的并集（多分组），并排除已逻辑删除的设备
+    deviceCount: listGroupDeviceIds(String(r.name)).length
   }))
 }
 
@@ -83,10 +83,60 @@ export function updateDeviceGroupInfo(
   return { ok: true, renamedDevices: 0 }
 }
 
+/** 某设备所属的全部分组（成员表 ∪ 历史遗留的 group_name，两者取并集） */
+export function listDeviceGroupsOf(deviceId: string): string[] {
+  const rows = db.prepare(`
+    SELECT group_name FROM device_group_members WHERE device_id = ?
+    UNION
+    SELECT group_name FROM devices WHERE device_id = ? AND group_name <> ''
+    ORDER BY group_name
+  `).all(deviceId, deviceId) as any[]
+  return rows.map(r => String(r.group_name))
+}
+
+/** 全部分组 → 设备数（排除已逻辑删除设备） */
+export function listGroupDeviceIds(groupName: string): string[] {
+  const rows = db.prepare(`
+    SELECT m.device_id FROM device_group_members m
+    WHERE m.group_name = ?
+    UNION
+    SELECT d.device_id FROM devices d WHERE d.group_name = ? AND d.deleted_at IS NULL
+    ORDER BY device_id
+  `).all(groupName, groupName) as any[]
+  return rows.map(r => String(r.device_id))
+}
+
+/**
+ * 设置某设备的分组集合（**替换**语义，非增量）。
+ * 同步写 devices.group_name = 第一个分组作为"主分组"，保持升级/前端按 groups 作用域的旧逻辑可用；
+ * 设备仍在 devices 表里，不会被删除。
+ */
+export function setDeviceGroups(deviceId: string, groups: string[]): string[] {
+  const list = Array.from(new Set(groups.map(g => String(g).trim()).filter(Boolean)))
+  const dev = db.prepare('SELECT device_id FROM devices WHERE device_id = ?').get(deviceId)
+  if (!dev) return []
+
+  db.exec('BEGIN')
+  try {
+    db.prepare('DELETE FROM device_group_members WHERE device_id = ?').run(deviceId)
+    const ins = db.prepare('INSERT OR IGNORE INTO device_group_members(device_id, group_name, created_at) VALUES (?, ?, ?)')
+    const now = new Date().toISOString()
+    for (const g of list) ins.run(deviceId, g, now)
+    db.prepare('UPDATE devices SET group_name = ? WHERE device_id = ?').run(list[0] ?? '', deviceId)
+    db.exec('COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+  return list
+}
+
 /** 软删分组：组内还有设备时拒绝；只写 deleted_at，不物理删除 */
 export function softDeleteDeviceGroup(name: string): { ok: boolean; error?: string } {
-  const count = db.prepare('SELECT COUNT(1) AS c FROM devices WHERE group_name = ? AND deleted_at IS NULL').get(name) as any
-  const n = Number(count?.c ?? 0)
+  const n = listGroupDeviceIds(name).filter(id => {
+    const row = db.prepare('SELECT deleted_at FROM devices WHERE device_id = ?').get(id) as any
+    return !row?.deleted_at
+  }).length
   if (n > 0) return { ok: false, error: `分组内还有 ${n} 台设备，请先移出后再删除` }
 
   const info = db.prepare('UPDATE device_groups SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL')

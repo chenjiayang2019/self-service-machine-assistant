@@ -64,7 +64,7 @@
               <td><span class="badge" :class="d.online ? 'ok' : 'off'">{{ d.online ? '在线' : '离线' }}</span></td>
               <td class="muted" style="font-size: 12px;">{{ fmtTime(d.lastSeen) }}</td>
               <td style="text-align: right;">
-                <button class="btn ghost small" @click="removeDevice(d)">移出分组</button>
+                <button class="btn ghost small" @click="clearGroups(d)">清空分组</button>
               </td>
             </tr>
             <tr v-if="!devices.length">
@@ -117,17 +117,30 @@ const groups = computed<any[]>(() => groupsData.value?.data?.groups ?? [])
 const allDevices = computed<any[]>(() => devicesData.value?.data?.devices ?? [])
 
 const current = ref('')
-const devices = computed(() => allDevices.value.filter((d: any) => (d.group || '') === current.value))
+const devices = computed(() => allDevices.value.filter((d: any) => (d.groups ?? []).includes(current.value)))
 
 const addOpen = ref(false)
 const addKeyword = ref('')
 const addSelected = ref<string[]>([])
+const addGroups = ref<string[]>([])
+
+/** 多对多：一台设备可同时属于多个分组（第一个作为"主分组"） */
+async function applyGroups(deviceId: string, gs: string[], tip = '') {
+  try {
+    await api('/api/admin/groups/members', { method: 'POST', body: { deviceId, groups: gs } })
+    notify(tip || (gs.length ? `已设置分组：${gs.join('、')}` : '已移出所有分组'))
+    await refreshAll()
+  } catch (e: any) { notify(errMsg(e), false) }
+}
+
+async function clearGroups(d: any) {
+  if (!window.confirm(`把设备「${d.deviceId}」移出所有分组？\n（只清空归属，不删除设备记录）`)) return
+  await applyGroups(d.deviceId, [])
+}
 
 const candidates = computed(() => {
   const kw = addKeyword.value.trim().toLowerCase()
-  return allDevices.value
-    .filter((d: any) => (d.group || '') !== current.value)
-    .filter((d: any) => !kw || String(d.deviceId).toLowerCase().includes(kw))
+  return allDevices.value.filter((d: any) => !kw || String(d.deviceId).toLowerCase().includes(kw))
 })
 
 function fmtTime(v: any) {
@@ -179,26 +192,23 @@ async function removeGroup(g: any) {
 function openAdd() {
   addKeyword.value = ''
   addSelected.value = []
+  addGroups.value = current.value ? [current.value] : []
   addOpen.value = true
 }
 
 async function confirmAdd() {
   if (!addSelected.value.length) return
   try {
-    // 复用批量归组接口：只改 devices.group_name，不复制、不删除设备
-    await api('/api/admin/devices/bulk-group', { method: 'POST', body: { deviceIds: addSelected.value, group: current.value } })
-    notify(`已加入 ${addSelected.value.length} 台设备`)
+    for (const id of addSelected.value) {
+      // 合并目标分组与已有分组（不覆盖其它组的归属）
+      const existing = (allDevices.value.find((d: any) => d.deviceId === id)?.groups ?? []) as string[]
+      const merged = Array.from(new Set([...existing, ...addGroups.value]))
+      await api('/api/admin/groups/members', { method: 'POST', body: { deviceId: id, groups: merged } })
+    }
+    notify(`已更新 ${addSelected.value.length} 台设备的分组`)
     addOpen.value = false
     await refreshAll()
-  } catch (e) { notify(errMsg(e), false) }
+  } catch (e: any) { notify(errMsg(e), false) }
 }
 
-async function removeDevice(d: any) {
-  if (!window.confirm(`把设备「${d.deviceId}」移出分组？\n（只清空归属，不删除设备记录）`)) return
-  try {
-    await api('/api/admin/devices/bulk-group', { method: 'POST', body: { deviceIds: [d.deviceId], group: '' } })
-    notify('已移出分组')
-    await refreshAll()
-  } catch (e) { notify(errMsg(e), false) }
-}
 </script>
