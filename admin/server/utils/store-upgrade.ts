@@ -105,6 +105,16 @@ export function listTasksWithStats() {
   return rows.map(r => ({ ...rowToTask(r), stats: computeTaskStats(r.id) }))
 }
 
+/**
+ * 取消升级任务：置为 cancelled，终端不再拉取。
+ * 只有 active 可取消（成功/已取消的再取消返回 false）。
+ * 存在理由：升级任务原先没有任何撤销入口，验证时产生的任务只能直接改库才能清掉。
+ */
+export function cancelUpgradeTask(id: string): boolean {
+  const info = db.prepare("UPDATE upgrade_tasks SET status = 'cancelled' WHERE id = ? AND status = 'active'").run(id)
+  return Number((info as any).changes ?? 0) > 0
+}
+
 // ---------- 版本匹配 ----------
 
 const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/

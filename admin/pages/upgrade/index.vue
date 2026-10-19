@@ -130,6 +130,17 @@ const RESULT_TEXT: Record<string, string> = { success: '成功', fail: '失败',
 const stageText = (s?: string) => STAGE_TEXT[s ?? ''] ?? (s || '-')
 const resultText = (r?: string) => RESULT_TEXT[r ?? ''] ?? (r || '-')
 
+async function cancelTask(t: any) {
+  if (!window.confirm(`确认取消升级任务 ${t.version}（${t.id}）？\n取消后终端不会再拉取该任务。`)) return
+  try {
+    await $api(`/api/admin/upgrade/tasks/${t.id}`, { method: 'PATCH', body: { action: 'cancel' } })
+    notify('已取消该升级任务')
+    await refreshTasks()
+  } catch (e: any) {
+    notify(e?.data?.message ?? e?.message ?? '取消失败', false)
+  }
+}
+
 async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
   detailFilter.value = scope
   const label = scope === 'reached' ? '触达' : scope === 'success' ? '成功' : '失败'
@@ -255,7 +266,10 @@ async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
               <td><button class="link-num" @click="openDetail(t, 'reached')">{{ t.stats.reachedDevices }}</button></td>
               <td><button class="link-num" style="color: var(--ok)" @click="openDetail(t, 'success')">{{ t.stats.successDevices }}</button></td>
               <td><button class="link-num" style="color: var(--err)" @click="openDetail(t, 'failed')">{{ t.stats.failedDevices }}</button></td>
-              <td><span class="badge" :class="t.status === 'active' ? 'info' : t.status === 'success' ? 'ok' : 'off'">{{ t.status === 'active' ? '进行中' : t.status === 'success' ? '已完成' : '已取消' }}</span></td>
+              <td>
+                <span class="badge" :class="t.status === 'active' ? 'info' : t.status === 'success' ? 'ok' : 'off'">{{ t.status === 'active' ? '进行中' : t.status === 'success' ? '已完成' : '已取消' }}</span>
+                <button v-if="t.status === 'active'" class="btn ghost small" style="margin-left: 6px" @click="cancelTask(t)">取消</button>
+              </td>
               <td class="muted">{{ fmtTime(t.createdAt) }}</td>
             </tr>
           </tbody>
