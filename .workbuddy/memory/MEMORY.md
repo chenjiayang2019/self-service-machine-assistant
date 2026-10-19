@@ -81,3 +81,12 @@
   winrt 诊断日志在枚举期出现 "Integrated IR Camera"（SENSOR_CAMERA）→ IR 归 winrt；前端请求 `uvc.dshow:0`
   流参数 → RGB 归 dshow 且被使用；实时 `/devices` 显示 provider 设备 IR→uvc.winrt、RGB→uvc.dshow、模拟→demo.sim，
   底层原始 PnP(MI_00/MI_02/SpitCameraGroup) 各有归属、**无 provider 级碰撞**，去重作安全网、无误并、无 dshow IR 死记录。
+
+## 任务体系（2026-10-19 定稿）
+- **存储保持原样：升级 / 前端 / 系统各自一张表，不合并**（用户明确要求，不要再提单表方案）。
+- 上报协议唯一实现：`admin/server/utils/task-protocol.ts` 的 `SUCCESS_STAGES` + `isTaskCompleted()`；
+  三个 store 的收敛都走它（**别再在 SQL 里写死 stage**）。
+  成功阶段：升级 `verify|install`、前端 `install|command`、系统 `verify`（三者不同，照抄必错）。
+- 取任务统一：`GET /api/terminal/plugin-tasks?kind=nginx|system&deviceId=`（旧端点保留给在网旧终端）。
+- 回归：`admin/scripts/test-task-protocol.mjs`（15 项，零依赖），已挂进 `scripts/verify.sh` **审计段**
+  ⇒ `--fast` 与 pre-push 钩子都会跑。

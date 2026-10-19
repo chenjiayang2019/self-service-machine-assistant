@@ -78,7 +78,10 @@ namespace ThisDLL.Infrastructure.Camera.Plugin
                 }
                 catch (ArgumentException ex)
                 {
-                    try { onInvalidPattern?.Invoke($"{pattern}：{ex.Message}"); } catch { }
+                    // 回调由调用方提供（宿主用 logger.Warning），但它自己抛错也不能中断匹配——
+                    // 用 Debug 留痕而不是空 catch：静默吞异常是无人值守终端的头号隐蔽故障源。
+                    try { onInvalidPattern?.Invoke($"{pattern}：{ex.Message}"); }
+                    catch (Exception cbEx) { System.Diagnostics.Debug.WriteLine($"[CameraPluginHostLogic] 无效规则回调抛错：{cbEx.Message}"); }
                 }
             }
             return false;

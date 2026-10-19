@@ -100,6 +100,20 @@ fi
 
 # ---------------------------------------------------------------- 4. 终端构建
 echo ""
+# 任务上报协议（成功阶段表）：纯函数、约 0.3 秒，放在审计段 ⇒ --fast / pre-push 也会跑。
+# 三类任务的成功阶段各不相同（升级 verify/install、前端 install/command、系统 verify），
+# 猜错 ⇒ 任务永不收敛且不报错 —— 今天在三种类型上各踩过一次。
+if command -v node >/dev/null 2>&1 && node -e "process.exit(+process.versions.node.split('.')[0] >= 22 ? 0 : 1)" 2>/dev/null; then
+  if OUT=$(node --experimental-strip-types admin/scripts/test-task-protocol.mjs 2>&1); then
+    pass "任务协议：$(echo "$OUT" | grep -E '^通过' | tail -1)"
+  else
+    fail "任务协议测试失败（SUCCESS_STAGES 或收敛条件被改坏）："
+    echo "$OUT" | tail -10 | sed 's/^/           /'
+  fi
+elif command -v node >/dev/null 2>&1; then
+  warn "Node 版本低于 22，跳过任务协议测试"
+fi
+
 if [ "$FAST" -eq 1 ]; then
   echo "[4/6] 终端构建：--fast 模式跳过"
   echo "[5/6] 单元测试：--fast 模式跳过"
