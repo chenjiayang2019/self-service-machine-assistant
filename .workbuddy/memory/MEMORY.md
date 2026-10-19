@@ -113,3 +113,15 @@
   4) `/devices` → 批量栏保留（轻操作）；若后续加复杂批量向导再拆 `/devices/wizard`
 - 每个二级页：完成后 navigateTo 回列表并 notify；列表页顶部放「+ 发布/新增」主按钮。
 - 迁移顺序：先修分组删除遗留问题？(已确认是误报) ⇒ 直接从 1) 开始；每页迁完 puppeteer 实测。
+
+## 下班交接（2026-10-19 17:49，下一台电脑接手）
+- 已上线：/upgrade/publish（旧表单已删）、/nginx/publish、/nginx/config（三个 EP 二级页，均铺满全宽+双列表单）。
+- 布局外壳已迁 el-container/el-aside/el-menu（多页签系统原样保留）。
+- **待办（按序）**：
+  1) `/nginx` 列表页：加「配置编辑」入口按钮 + 删旧的内联发布/配置表单（同 /upgrade 的删法：先勘察行号→删→构建→puppeteer 实测）；
+  2) `/system/publish`（下发命令二级页）；
+  3) 设备台账 el-table 化（含分页、批量栏 EP 化）；
+  4) 分组页 hydration 警告排查；
+  5) admin 计划任务持久化（SSM-Admin2 已按受管 Node22 建好；当前是 Start-Process 分离进程在跑，会话结束可能被回收——
+     若 3000 不通：管理员终端 Restart-Service Schedule 后 Start-ScheduledTask SSM-Admin2，或 start-admin.cmd 手动拉起）。
+- 验证铁律：每页改完必须 puppeteer 登录实测（curl 只见 302）；重建后**等 3000 就绪再发请求**。
