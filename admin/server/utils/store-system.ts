@@ -2,6 +2,7 @@
  * 系统管理命令任务：创建/查询/结果上报/设备状态。
  */
 import { db } from './store-db'
+import { isTaskCompleted } from './task-protocol'
 import { parseLatest } from './store-devices'
 
 // ---------- 系统管理任务（命令通道，与 nginx 同构） ----------
@@ -185,11 +186,8 @@ function convergeSystemTaskIfAllSucceeded(taskId: string) {
   try { targets = JSON.parse(task.scope_device_ids) || [] } catch { return }
   if (targets.length === 0) return
 
-  const rows = db.prepare(`
-    SELECT DISTINCT device_id FROM system_reports
-    WHERE task_id = ? AND stage = 'verify' AND result = 'success'
-  `).all(taskId) as any[]
-  const done = new Set(rows.map(r => r.device_id))
+  const rows = db.prepare('SELECT device_id, stage, result FROM system_reports WHERE task_id = ?').all(taskId) as any[]
+  const done = new Set(rows.filter(r => isTaskCompleted('system', r.stage, r.result)).map(r => r.device_id))
 
   if (targets.every(t => done.has(t))) {
     db.prepare("UPDATE system_tasks SET status = 'success' WHERE id = ? AND status = 'active'").run(taskId)
@@ -207,7 +205,7 @@ export function recordSystemReport(record: {
     record.type ?? null, record.stage, record.result, record.message ?? null)
 
   // 成功回执（重启后补报的 verify/success）到达 ⇒ 检查是否全部目标完成
-  if (record.stage === 'verify' && record.result === 'success') {
+  if (isTaskCompleted('system', record.stage, record.result)) {
     convergeSystemTaskIfAllSucceeded(record.taskId)
   }
 }

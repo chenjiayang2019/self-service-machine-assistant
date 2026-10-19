@@ -2,6 +2,7 @@
  * 远程升级：任务创建/查询、版本匹配、结果上报。
  */
 import fs from 'node:fs'
+import { isTaskCompleted } from './task-protocol'
 import { db, UPGRADE_REPORT_LIMIT, getPackageDir } from './store-db'
 
 export interface UpgradeTask {
@@ -231,11 +232,8 @@ function convergeTaskIfAllSucceeded(taskId: string) {
   try { targets = JSON.parse(task.scope_device_ids) || [] } catch { return }
   if (targets.length === 0) return
 
-  const rows = db.prepare(`
-    SELECT DISTINCT device_id FROM upgrade_reports
-    WHERE task_id = ? AND stage IN ('verify','install') AND result = 'success'
-  `).all(taskId) as any[]
-  const done = new Set(rows.map(r => r.device_id))
+  const rows = db.prepare('SELECT device_id, stage, result FROM upgrade_reports WHERE task_id = ?').all(taskId) as any[]
+  const done = new Set(rows.filter(r => isTaskCompleted('upgrade', r.stage, r.result)).map(r => r.device_id))
 
   if (targets.every(t => done.has(t))) {
     db.prepare("UPDATE upgrade_tasks SET status = 'success' WHERE id = ? AND status = 'active'").run(taskId)
@@ -259,7 +257,7 @@ export function recordUpgradeReport(record: {
   `).run(UPGRADE_REPORT_LIMIT)
 
   // 成功回执到达 ⇒ 检查该任务是否已全部完成，完成则收敛为 success（否则永远停在 active）
-  if ((record.stage === 'verify' || record.stage === 'install') && record.result === 'success') {
+  if (isTaskCompleted('upgrade', record.stage, record.result)) {
     convergeTaskIfAllSucceeded(record.taskId)
   }
 }

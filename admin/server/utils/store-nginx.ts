@@ -2,6 +2,7 @@
  * nginx 插件：任务、报告、前端包清单与差异化、配置版本。
  */
 import fs from 'node:fs'
+import { isTaskCompleted } from './task-protocol'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
@@ -194,11 +195,8 @@ function convergeNginxTaskIfAllSucceeded(taskId: string) {
   try { targets = JSON.parse(task.scope_device_ids) || [] } catch { return }
   if (targets.length === 0) return
 
-  const rows = db.prepare(`
-    SELECT DISTINCT device_id FROM nginx_reports
-    WHERE task_id = ? AND stage IN ('install','command') AND result = 'success'
-  `).all(taskId) as any[]
-  const done = new Set(rows.map(r => r.device_id))
+  const rows = db.prepare('SELECT device_id, stage, result FROM nginx_reports WHERE task_id = ?').all(taskId) as any[]
+  const done = new Set(rows.filter(r => isTaskCompleted('nginx', r.stage, r.result)).map(r => r.device_id))
 
   if (targets.every(t => done.has(t))) {
     db.prepare("UPDATE nginx_tasks SET status = 'success' WHERE id = ? AND status = 'active'").run(taskId)
@@ -216,7 +214,7 @@ export function recordNginxReport(record: {
     record.type ?? null, record.stage, record.result, record.message ?? null)
 
   // 成功回执到达 ⇒ 检查该任务是否已全部完成，完成则收敛为 success（否则永远停在 active）
-  if ((record.stage === 'install' || record.stage === 'command') && record.result === 'success') {
+  if (isTaskCompleted('nginx', record.stage, record.result)) {
     convergeNginxTaskIfAllSucceeded(record.taskId)
   }
 }
