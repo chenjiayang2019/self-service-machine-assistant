@@ -345,14 +345,13 @@ namespace ThisDLL.Plugin.SysMgr
                 _completedTasks.MarkCompleted(task.Id);
                 Report(baseUrl, deviceId, task, "command", "pending", "已下发重启程序，正在重启…");
 
-                // 请求宿主延时拉起新实例并退出当前进程；正常不会返回
+                // 请求宿主延时拉起新实例并退出当前进程。宿主是**延时退出**，本方法会立刻返回——
+                // 绝不能把"进程还没退出"当成失败：那会误报 fail、删掉 pending.json，
+                // 导致重启后无法补报 → 后台任务永远 active → 每个空闲窗口都重启一次（实测死循环）。
+                // 正确做法：保持 pending 落盘，由新实例启动时的 ProcessPendingVerification 补报 verify/success。
                 _ctx.RequestRestart("system-plugin-restart");
-
-                _logger.Warning($"[SystemTaskService] 重启程序请求已发出但进程未退出（任务 {task.Id}）");
-                DeletePending();
-                SetState("failed", "重启程序请求已发出但进程未退出", task.Id);
-                MarkFailed(task.Id);
-                Report(baseUrl, deviceId, task, "command", "fail", "重启程序请求已发出但进程未退出");
+                _logger.Info($"[SystemTaskService] 重启请求已受理，等待宿主退出进程（任务 {task.Id}）");
+                SetState("executing", "重启请求已受理，等待进程退出", task.Id);
             }
             catch (Exception ex)
             {
