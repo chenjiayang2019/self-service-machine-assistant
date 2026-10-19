@@ -25,7 +25,7 @@ export interface NginxTask {
     groups?: string[]
   }
   force: boolean
-  status: 'active' | 'cancelled'
+  status: 'active' | 'cancelled' | 'success'
   createdAt: string
 }
 
@@ -181,6 +181,30 @@ export function findNginxTaskForDevice(deviceId: string): (Pick<NginxTask, 'id' 
   return null
 }
 
+/**
+ * 终态收敛：作用域为 deviceIds 的任务，所有目标设备都上报过成功（install/command success）时置为 success。
+ * 实测问题：前端任务执行完仍停在 active，页面看着像"还在下发"（与升级任务是同一类问题）。
+ * all / groups 无法可靠算出目标总数，保持 active。
+ */
+function convergeNginxTaskIfAllSucceeded(taskId: string) {
+  const task = db.prepare('SELECT scope_type, scope_device_ids, status FROM nginx_tasks WHERE id = ?').get(taskId) as any
+  if (!task || task.status !== 'active' || task.scope_type !== 'deviceIds' || !task.scope_device_ids) return
+
+  let targets: string[] = []
+  try { targets = JSON.parse(task.scope_device_ids) || [] } catch { return }
+  if (targets.length === 0) return
+
+  const rows = db.prepare(`
+    SELECT DISTINCT device_id FROM nginx_reports
+    WHERE task_id = ? AND stage IN ('install','command') AND result = 'success'
+  `).all(taskId) as any[]
+  const done = new Set(rows.map(r => r.device_id))
+
+  if (targets.every(t => done.has(t))) {
+    db.prepare("UPDATE nginx_tasks SET status = 'success' WHERE id = ? AND status = 'active'").run(taskId)
+  }
+}
+
 export function recordNginxReport(record: {
   deviceId: string; taskId: string; type?: string
   stage: string; result: string; message?: string
@@ -190,6 +214,11 @@ export function recordNginxReport(record: {
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(new Date().toISOString(), record.deviceId, record.taskId,
     record.type ?? null, record.stage, record.result, record.message ?? null)
+
+  // 成功回执到达 ⇒ 检查该任务是否已全部完成，完成则收敛为 success（否则永远停在 active）
+  if ((record.stage === 'install' || record.stage === 'command') && record.result === 'success') {
+    convergeNginxTaskIfAllSucceeded(record.taskId)
+  }
 }
 
 // ---------- nginx 前端包清单 / 差异化 ----------
