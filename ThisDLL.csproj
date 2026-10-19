@@ -8,7 +8,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <RootNamespace>ThisDLL</RootNamespace>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <!-- 目录即约定：默认包含项目内所有 .cs。手写 <Compile Include> 列表的失败模式是静默的
          （glob 匹配 0 个文件不报错），新增源码目录忘记登记就会丢源码，故改为默认包含 +
          「独立工程」ItemGroup 显式排除。 -->

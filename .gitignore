@@ -62,3 +62,6 @@ plugins/apps/*/completed-tasks.json
 
 # 单元测试产物（dotnet test 的 TRX/覆盖率报告）
 TestResults/
+
+# 发行包（构建产物，通过控制中心「程序管理」上传分发，不入库）
+/releases/
