@@ -16,7 +16,7 @@ namespace ThisDLL.Plugin.SysMgr
     /// </summary>
     public sealed class SystemTaskService : IDisposable
     {
-        private const string SystemTasksCheck = "/api/terminal/system/tasks";
+        private const string SystemTasksCheck = "/api/terminal/plugin-tasks";
         private const string SystemReport = "/api/terminal/system/report";
         private const string PendingFile = "pending.json";
 
@@ -433,7 +433,7 @@ namespace ThisDLL.Plugin.SysMgr
         {
             try
             {
-                var url = $"{baseUrl}{SystemTasksCheck}?deviceId={Uri.EscapeDataString(deviceId)}";
+                var url = $"{baseUrl}{SystemTasksCheck}?kind=system&deviceId={Uri.EscapeDataString(deviceId)}";
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
                 cts.CancelAfter(10_000);
                 using var resp = await HttpClient.GetAsync(url, cts.Token);

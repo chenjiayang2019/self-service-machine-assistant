@@ -13,7 +13,7 @@ namespace ThisDLL.Plugin.Nginx
     /// </summary>
     public sealed class NginxTaskService : IDisposable
     {
-        private const string NginxTasksCheck = "/api/terminal/nginx/tasks";
+        private const string NginxTasksCheck = "/api/terminal/plugin-tasks";
         private const string NginxReport = "/api/terminal/nginx/report";
         private const string NginxPackageDir = "nginx-packages";
         private const int DownloadMaxAttempts = 3;
@@ -414,7 +414,7 @@ namespace ThisDLL.Plugin.Nginx
         {
             try
             {
-                var url = $"{baseUrl}{NginxTasksCheck}?deviceId={Uri.EscapeDataString(deviceId)}";
+                var url = $"{baseUrl}{NginxTasksCheck}?kind=nginx&deviceId={Uri.EscapeDataString(deviceId)}";
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
                 cts.CancelAfter(10_000);
                 using var resp = await HttpClient.GetAsync(url, cts.Token);
