@@ -74,6 +74,28 @@ const clearSelection = () => { selected.value = new Set() }
 const groupDraft = ref('')
 const bulkBusy = ref(false)
 
+// 单台设备的逻辑删除 / 恢复（与批量共用同一接口，只改 deleted_at）
+async function softDeleteOne(d: any) {
+  if (!window.confirm(`将设备「${d.deviceId}」标记为已删除？\n（逻辑删除：不删数据、不删上报历史，随时可恢复）`)) return
+  if (d.group) notify(`提示：该设备仍属于分组「${d.group}」，如需隐藏请先移出分组`, false)
+  await applyDeviceDelete([d.deviceId], false)
+}
+
+async function restoreOne(d: any) {
+  await applyDeviceDelete([d.deviceId], true)
+}
+
+async function applyDeviceDelete(ids: string[], restore: boolean) {
+  try {
+    const r: any = await $api('/api/admin/devices/bulk-delete', { method: 'POST', body: { deviceIds: ids, restore } })
+    if (r.code !== 0) throw new Error(r.message || '操作失败')
+    notify(`${restore ? '已恢复' : '已逻辑删除'} ${r?.data?.updated ?? ids.length} 台设备`)
+    await refresh()
+  } catch (e: any) {
+    notify(e?.data?.message ?? e?.message ?? '操作失败', false)
+  }
+}
+
 async function bulkSoftDelete(restore: boolean) {
   const ids = [...selected.value]
   if (!ids.length) { notify('请先勾选设备', false); return }
@@ -270,7 +292,11 @@ async function publishUpgrade() {
               <td class="muted">{{ fmtTime(d.firstSeen) }}</td>
               <td class="muted" :title="fmtTime(d.lastSeen)">{{ fmtAgo(d.lastSeen) }}</td>
               <td>{{ d.reportCount }}</td>
-              <td><NuxtLink :to="`/devices/${d.deviceId}`" style="color: var(--primary)">详情</NuxtLink></td>
+              <td style="white-space: nowrap;">
+                <NuxtLink :to="`/devices/${d.deviceId}`" style="color: var(--primary)">详情</NuxtLink>
+                <button v-if="!d.deletedAt" class="btn ghost small" style="margin-left: 8px;" @click="softDeleteOne(d)">逻辑删除</button>
+                <button v-else class="btn ghost small" style="margin-left: 8px;" @click="restoreOne(d)">恢复</button>
+              </td>
             </tr>
           </tbody>
         </table>

@@ -19,7 +19,7 @@ export interface DeviceGroupRow {
 export function listDeviceGroups(): DeviceGroupRow[] {
   const rows = db.prepare(`
     SELECT g.name, g.note, g.created_at,
-           (SELECT COUNT(1) FROM devices d WHERE d.group_name = g.name) AS device_count
+           (SELECT COUNT(1) FROM devices d WHERE d.group_name = g.name AND d.deleted_at IS NULL) AS device_count
     FROM device_groups g
     WHERE g.deleted_at IS NULL
     ORDER BY g.created_at ASC, g.name ASC
@@ -85,7 +85,7 @@ export function updateDeviceGroupInfo(
 
 /** 软删分组：组内还有设备时拒绝；只写 deleted_at，不物理删除 */
 export function softDeleteDeviceGroup(name: string): { ok: boolean; error?: string } {
-  const count = db.prepare('SELECT COUNT(1) AS c FROM devices WHERE group_name = ?').get(name) as any
+  const count = db.prepare('SELECT COUNT(1) AS c FROM devices WHERE group_name = ? AND deleted_at IS NULL').get(name) as any
   const n = Number(count?.c ?? 0)
   if (n > 0) return { ok: false, error: `分组内还有 ${n} 台设备，请先移出后再删除` }
 
