@@ -221,6 +221,23 @@ export const MIGRATIONS: Migration[] = [
       );
       CREATE INDEX IF NOT EXISTS idx_log_tasks_dev ON log_tasks(device_id, status, id DESC);
     `
+  },
+  {
+    version: 4,
+    name: 'device-groups-table',
+    // 分组从「设备上的字符串字段」升级为独立表：可以建空分组、写备注、软删；
+    // 首次迁移把现有 devices.group_name 去重回填，保证老分组立即出现在列表里。
+    // 注意：设备归属仍以 devices.group_name 为准（单一事实来源），本表只存分组的"身份"。
+    sql: `
+      CREATE TABLE IF NOT EXISTS device_groups (
+        name       TEXT PRIMARY KEY,
+        note       TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+      INSERT OR IGNORE INTO device_groups (name, note, created_at)
+        SELECT DISTINCT group_name, '', datetime('now') FROM devices WHERE group_name <> '';
+    `
   }
 ]
 

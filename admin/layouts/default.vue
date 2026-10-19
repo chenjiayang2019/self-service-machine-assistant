@@ -22,6 +22,13 @@
           </svg>
           <span>设备台账</span>
         </NuxtLink>
+        <NuxtLink to="/groups" class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
+            <path d="M4 11h16" />
+          </svg>
+          <span>设备分组</span>
+        </NuxtLink>
         <NuxtLink to="/upgrade" class="nav-item">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 15V3M7.5 7.5 12 3l4.5 4.5" />
