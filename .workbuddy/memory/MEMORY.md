@@ -136,3 +136,19 @@
 - ⚠️ **puppeteer 实测未做**（服务进程被取消）：按验证铁律，下次起 3000 后应登录实测 /nginx（列表/操作卡/看板渲染、
   两个入口按钮跳转 /nginx/publish 与 /nginx/config、无 JS 报错）。
 - 待办 2-5 顺序不变：/system/publish、设备台账 el-table 化、分组页 hydration、admin 计划任务持久化。
+
+## 交接待办 2-4 完成（2026-10-19 23:10）
+- ✅ 待办 2 `/system/publish`：命令三选一 + 范围（设备/分组/全部）+ 风险说明；/system 列表页 311→243 行，内联表单与
+  scope/runCommand 全删，操作卡只剩「+ 下发命令（新页）」。
+- ✅ 待办 3 设备台账 el-table 化：el-table（跨页保留勾选 = row-key + reserve-selection）+ el-pagination + 批量栏 EP 化。
+- ✅ 待办 4 hydration 归零：根因是 EP 内部状态 —— el-empty 的 SVG mask 用生成 id、el-dialog 遮罩 z-index 用全局自增计数器、
+  el-select 的 popper 只在客户端渲染。el-empty 全部改纯文本 `.empty`（4 处）；其余两类逐处包 ClientOnly 不可持续，
+  ⇒ **admin 关闭 SSR（nuxt.config `ssr: false`）**。
+  - ⚠️ **别再打开 SSR**：内网运维台无 SEO/首屏需求；SSR 已造成两次整站 500（新页拿不到 $api 自动导入、element-plus 被外部化）。
+    生产产物也因此从 6.28 MB 降到 1.92 MB。
+- 验证方式（本次新增，可复用）：playwright + 项目自带 chromium（`~/AppData/Local/ms-playwright/chromium-*/chrome-win/chrome.exe`），
+  `/login` 填 admin token → 逐页 `page.goto` → 收集 `/hydrat|mismatch/` 控制台输出。
+  **注意**：dev 模式才有详细节点信息；Git Bash 会把 `/groups` 这类参数当路径转换，传参用 `MSYS_NO_PATHCONV=1` 或去掉前导斜杠。
+- 实测结论：/、/devices、/groups、/system、/nginx、/upgrade、/logs 与四个二级页 —— **渲染正常、零 hydration 警告**。
+- 剩余只有待办 5（admin 计划任务持久化），需管理员提权：`Restart-Service Schedule` 后 `Start-ScheduledTask SSM-Admin2`，
+  或日常用 `admin/start-admin.cmd` 手动拉起。（分离进程会在会话结束时被回收，本次实测也复现了这一点。）
