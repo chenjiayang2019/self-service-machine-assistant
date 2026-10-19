@@ -206,6 +206,12 @@ const devices = computed(() => {
     )
 })
 
+// 进页面默认选中第一个分组，省一次点击；分组被删光时清空选中
+watch(groups, (list) => {
+  if (list.length && !list.some((g: any) => g.name === current.value)) current.value = list[0].name
+  if (!list.length) current.value = ''
+}, { immediate: true })
+
 const addOpen = ref(false)
 const addBusy = ref(false)
 const addKeyword = ref('')

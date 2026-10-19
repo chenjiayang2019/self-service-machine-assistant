@@ -90,3 +90,16 @@
 - 取任务统一：`GET /api/terminal/plugin-tasks?kind=nginx|system&deviceId=`（旧端点保留给在网旧终端）。
 - 回归：`admin/scripts/test-task-protocol.mjs`（15 项，零依赖），已挂进 `scripts/verify.sh` **审计段**
   ⇒ `--fast` 与 pre-push 钩子都会跑。
+
+## 后台 UI 迁移（2026-10-19 决定：全量迁 Element Plus）
+- 用户拍板：各页面 UI 按 Element Plus 重做（"不然后续页面更难搞"）。底座已就绪：
+  `plugins/element-plus.ts`（全量注册+zh-cn）、`assets/css/element-theme.css`（主题对齐 workbench 风）、
+  `nitro.externals.inline`（三个必踩坑见 2026-10-19 日志）。
+- **迁移顺序（下一会话从 1 开始）**：
+  1) `layouts/default.vue` → el-container/el-aside/el-menu（侧边导航，一次改动全局生效）；
+  2) `pages/devices`（最重：el-table + el-pagination + 批量栏 el-button/elpopconfirm）；
+  3) `pages/upgrade`、`pages/nginx`（表单+任务列表）；
+  4) `pages/system`、`pages/config`、日志两页、`pages/index`（概览）。
+- **规范**：新组件一律 EP；旧 `.btn/.card/.badge` 类在新页禁用；颜色仍从 `--primary` 系取（element-theme.css 已映射）；
+  每迁完一页必须 puppeteer 登录后实测（curl 只能看到 302）。
+- 分组管理页已是 EP 版（参考实现）；分组删除接口仍有 bug（清空后删不掉，见日志）待修。
