@@ -54,6 +54,7 @@ namespace ThisDLL.Infrastructure.Plugin
             public string AppBaseDirectory => _base.AppBaseDirectory;
             public bool IsUserIdle(int minutes) => _base.IsUserIdle(minutes);
             public int IdleMinutesElapsed() => _base.IdleMinutesElapsed();
+            public void PingUserActivity() => _base.PingUserActivity();
             public void ReloadKioskPage() => _base.ReloadKioskPage();
             public void RequestRestart(string reason) => _base.RequestRestart(reason);
             public string GetConfigJson() => _host.GetPluginConfigJson(_pluginId, includeRemote: true);

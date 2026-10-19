@@ -16,12 +16,12 @@ namespace ThisDLL.Plugin.Nginx
         private readonly HttpFrontendServer _server;
         private readonly object _sync = new();
 
-        public NginxManager(NginxConfig config, IPluginLogger logger, string appBaseDirectory)
+        public NginxManager(NginxConfig config, IPluginLogger logger, string appBaseDirectory, Action onUserActivity = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _baseDir = string.IsNullOrWhiteSpace(appBaseDirectory) ? AppContext.BaseDirectory : appBaseDirectory;
-            _server = new HttpFrontendServer(_logger);
+            _server = new HttpFrontendServer(_logger, onUserActivity);
         }
 
         public string RuntimeDir => Path.Combine(_baseDir, "nginx-runtime");

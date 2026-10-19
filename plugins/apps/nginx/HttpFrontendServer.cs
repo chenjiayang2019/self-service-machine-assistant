@@ -417,7 +417,22 @@ namespace ThisDLL.Plugin.Nginx
         private ListenBinding _binding;
         private volatile NginxConfModel _current;
 
-        public HttpFrontendServer(IPluginLogger logger) => _logger = logger;
+        public HttpFrontendServer(IPluginLogger logger, Action onUserActivity = null)
+        {
+            _logger = logger;
+            _onUserActivity = onUserActivity;
+        }
+
+        /// <summary>页面活动心跳回调（由插件注入，指向宿主的空闲计时器）</summary>
+        private readonly Action _onUserActivity;
+
+        /// <summary>判定远端是否本机（IPv4 / IPv6 回环与 IPv4-mapped 回环均算）</summary>
+        private static bool IsLoopbackRemote(string remoteIp)
+        {
+            if (string.IsNullOrWhiteSpace(remoteIp)) return false;
+            if (!IPAddress.TryParse(remoteIp.Trim('[', ']'), out var ip)) return false;
+            return IPAddress.IsLoopback(ip);
+        }
 
         public bool IsRunning
         {
@@ -685,6 +700,21 @@ namespace ThisDLL.Plugin.Nginx
 
         private async Task DispatchAsync(HttpRequestHead head, BufferedNetworkReader reader, HttpResponseWriter writer, CancellationToken token)
         {
+            // 页面活动心跳：同源 POST /kiosk/activity（仅回环）→ 直接喂给宿主空闲计时器。
+            // 触摸屏没有键鼠，"没输入"≠"没人"；页面内的触摸/滚动/点击才是可靠信号。
+            if (string.Equals(head.Method, "POST", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(head.Path, "/kiosk/activity", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!IsLoopbackRemote(head.RemoteIp))
+                {
+                    await SendTextAsync(writer, 403, "Forbidden", "仅允许本机调用").ConfigureAwait(false);
+                    return;
+                }
+                try { _onUserActivity?.Invoke(); } catch { /* 心跳失败不得影响请求 */ }
+                await SendTextAsync(writer, 200, "OK", "{\"status\":\"success\"}").ConfigureAwait(false);
+                return;
+            }
+
             var model = _current;
             var server = model?.PrimaryServer;
             if (server == null)

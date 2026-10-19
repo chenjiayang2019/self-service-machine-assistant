@@ -47,6 +47,13 @@ namespace ThisDLL.Plugin.Abstractions
         /// <summary>当前已持续空闲的分钟数</summary>
         int IdleMinutesElapsed();
 
+        /// <summary>
+        /// 上报一次「用户活动」（页面内的触摸/滚动/点击心跳）。
+        /// 触摸屏自助机通常没有键鼠，宿主仅靠 Win32 键鼠消息判断空闲，会漏掉「人在看但没操作」的场景；
+        /// 前端页面把交互回传后，空闲门控才可靠。插件侧只应在本机（回环）请求时调用。
+        /// </summary>
+        void PingUserActivity();
+
         /// <summary>通知全屏页面刷新（宿主负责跨线程封送到 UI 线程）</summary>
         void ReloadKioskPage();
 

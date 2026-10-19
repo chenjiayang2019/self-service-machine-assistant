@@ -65,6 +65,9 @@ namespace ThisDLL.Adapters
 
         public int IdleMinutesElapsed() => _idleTracker.IdleMinutesElapsed();
 
+        /// <summary>页面活动心跳：与键鼠消息共用同一个 IdleTracker，所有空闲门控自动跟着变</summary>
+        public void PingUserActivity() => _idleTracker.Ping();
+
         public void ReloadKioskPage() => _reloadKioskPage?.Invoke();
 
         public void RequestRestart(string reason) => _requestRestart?.Invoke(reason);

@@ -30,7 +30,7 @@ namespace ThisDLL.Plugin.Nginx
             // 首次读取私有配置（后续由任务服务循环热刷新）
             _config.ApplyJson(ctx.GetConfigJson());
 
-            _manager = new NginxManager(_config, _logger, ctx.AppBaseDirectory);
+            _manager = new NginxManager(_config, _logger, ctx.AppBaseDirectory, () => ctx.PingUserActivity());
             _service = new NginxTaskService(_config, _logger, ctx, _manager);
             _service.Start();
         }

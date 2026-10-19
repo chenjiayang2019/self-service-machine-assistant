@@ -821,6 +821,43 @@ node .output/server/index.mjs   # 默认 :3000
 
 ---
 
+## 前端页面活动心跳（触摸屏必接）
+
+触摸屏自助机通常**没有键鼠**。终端仅靠 Win32 键鼠消息判断「空闲」，会把「站在屏前看页面」误判为无人，
+导致前端热加载、系统重启这类**空闲门控**动作发生在用户面前。
+
+所以前端页面需要回传用户活动（同源请求，由内置前端服务转交给主机空闲计时器）：
+
+```js
+(function () {
+  var endpoint = '/kiosk/activity'
+  var last = 0, timer = null
+  function send() {
+    timer = null
+    try {
+      fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '1', keepalive: true })
+    } catch (e) { }
+  }
+  function ping() {
+    var wait = 3000 - (Date.now() - last)   // 节流：最多 3 秒一次
+    if (wait > 0) { if (!timer) timer = setTimeout(send, wait); return }
+    last = Date.now(); send()
+  }
+  ;['touchstart', 'touchmove', 'pointerdown', 'mousedown', 'mousemove', 'keydown', 'scroll', 'click']
+    .forEach(function (ev) { window.addEventListener(ev, ping, { passive: true }) })
+  send()   // 页面打开即报一次
+})()
+```
+
+| 约定 | 说明 |
+| --- | --- |
+| 路径 | `POST /kiosk/activity`（与前端**同源**，由内置前端服务拦截，不落到静态文件） |
+| 鉴权 | **无需 Api-Key**；仅接受**本机回环**调用，非回环返回 403 |
+| 生效范围 | 与键鼠消息共用同一个 `IdleTracker` ⇒ `plugin.nginx.idleMinutes` / `plugin.system.idleMinutes` 的门控自动生效 |
+| 内容类型 | `text/plain` 简单请求，**不触发 CORS 预检** |
+
+> 占位前端 `web-1.0.2` 已内置这段实现，可作为参考。
+
 ## 常见问题
 
 ### Q: 摄像头启动失败？
