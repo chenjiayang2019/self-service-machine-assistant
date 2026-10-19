@@ -819,7 +819,8 @@
                 <div class="row-card" style="padding:20px 22px;">
                     <div id="remoteConfigBody"><div class="loading">加载中...</div></div>
                     <div style="margin-top:14px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-                        <button class="btn" onclick="loadRemoteConfig(true)">刷新</button>
+                        <button class="btn" onclick="refreshRemoteConfig()">立即补拉</button>
+                        <button class="btn ghost" onclick="loadRemoteConfig(true)">刷新</button>
                         <button class="btn ghost" style="background:#fff1f0; color:#c0392b; border:1px solid #f0c0bc;" onclick="resetRemoteConfig()">一键重置</button>
                         <span class="set-hint" style="margin:0;">只读展示；「一键重置」仅清除<strong>本机已生效</strong>的下发覆盖，后台仍在下发则下个周期会重新应用</span>
                     </div>
@@ -1422,6 +1423,24 @@
                 html += '</tbody></table>';
             }
             body.innerHTML = html;
+        }
+
+        /** 立即补拉：唤醒拉取循环（不用重启终端；后台刚起来 / 网络刚恢复时用） */
+        async function refreshRemoteConfig() {
+            try {
+                const res = await fetch('/system/remote-config/refresh', { method: 'POST', headers: authHeaders() });
+                const json = await res.json();
+                if (json.status !== 'success') {
+                    alert('补拉失败：' + (json.message || '未知错误'));
+                    return;
+                }
+                // 稍等一拍让拉取真正落地，再重读快照
+                await new Promise(r => setTimeout(r, 1200));
+                await loadRemoteConfig(true);
+                alert('已触发立即补拉（配置快照已刷新）');
+            } catch (e) {
+                alert('补拉失败：' + e.message);
+            }
         }
 
         /** 一键重置：清除本机已生效的下发覆盖（回落本地配置；后台仍下发则下个周期会重新应用） */
