@@ -20,7 +20,7 @@ const errText = (err: any, fallback: string) => err?.data?.message ?? err?.messa
 const PAGE_SIZE = 20
 
 const all = computed<any[]>(() => data.value?.data?.devices ?? [])
-const groups = computed(() => Array.from(new Set(all.value.map(d => d.group).filter(Boolean))))
+const groups = computed(() => Array.from(new Set(all.value.flatMap((d: any) => d.groups ?? []).filter(Boolean))).sort())
 
 // ---------- 搜索 / 筛选 / 排序 / 分页 ----------
 const keyword = ref('')
@@ -34,8 +34,8 @@ const filtered = computed(() => {
   const list = all.value.filter(d => {
     if (onlineFilter.value === 'online' && !d.online) return false
     if (onlineFilter.value === 'offline' && d.online) return false
-    if (groupFilter.value && d.group !== groupFilter.value) return false
-    if (kw && !`${d.deviceId} ${d.deviceName ?? ''} ${d.group ?? ''}`.toLowerCase().includes(kw)) return false
+    if (groupFilter.value && !(d.groups ?? []).includes(groupFilter.value)) return false
+    if (kw && !`${d.deviceId} ${d.deviceName ?? ''} ${(d.groups ?? []).join(' ')}`.toLowerCase().includes(kw)) return false
     return true
   })
   return list.slice().sort((a, b) => {
@@ -288,7 +288,10 @@ async function publishUpgrade() {
               <td class="mono">{{ d.deviceId }}</td>
               <td><StatusBadge :status="d.online ? 'online' : 'offline'" :label="d.online ? '在线' : '离线'" /></td>
               <td class="mono">v{{ d.appVersion || '-' }}</td>
-              <td>{{ d.group || '-' }}</td>
+              <td>
+                <span v-for="g in (d.groups ?? [])" :key="g" class="badge info" style="margin-right: 4px;">{{ g }}</span>
+                <span v-if="!(d.groups ?? []).length" class="muted">-</span>
+              </td>
               <td class="muted">{{ fmtTime(d.firstSeen) }}</td>
               <td class="muted" :title="fmtTime(d.lastSeen)">{{ fmtAgo(d.lastSeen) }}</td>
               <td>{{ d.reportCount }}</td>
