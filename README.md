@@ -839,7 +839,7 @@ node .output/server/index.mjs   # 默认 :3000
     } catch (e) { }
   }
   function ping() {
-    var wait = 3000 - (Date.now() - last)   // 节流：最多 3 秒一次
+    var wait = 10000 - (Date.now() - last)   // 节流：最多 10 秒一次（空闲门控是分钟级，10s 足够）
     if (wait > 0) { if (!timer) timer = setTimeout(send, wait); return }
     last = Date.now(); send()
   }
