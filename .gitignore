@@ -59,3 +59,6 @@ plugins/apps/*/completed-tasks.json
 
 # Temporary verification artifacts
 .tmpcheck/
+
+# 单元测试产物（dotnet test 的 TRX/覆盖率报告）
+TestResults/

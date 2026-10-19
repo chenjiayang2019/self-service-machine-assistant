@@ -35,42 +35,56 @@ namespace ThisDLL.Core.Services
                 using var reader = new StreamReader(path);
                 if (serializer.Deserialize(reader) is not Settings loaded) return;
 
-                settings.HttpPort = loaded.HttpPort;
-                settings.EnableCors = loaded.EnableCors;
-                settings.ApiKey = loaded.ApiKey;
-                // 终端→控制中心 的共享密钥：旧版 settings.xml 缺失时保留默认（空 = 不发送）
-                settings.TerminalApiKey = loaded.TerminalApiKey ?? "";
-                settings.AutoStart = loaded.AutoStart;
-                settings.AutoOpenBrowser = loaded.AutoOpenBrowser;
-                settings.WindowWidth = loaded.WindowWidth;
-                settings.WindowHeight = loaded.WindowHeight;
-                settings.WindowX = loaded.WindowX;
-                settings.WindowY = loaded.WindowY;
-                // 窗口最大尺寸上限：旧版 settings.xml 缺失（或为 0）时保留默认 1280×800
-                if (loaded.WindowMaxWidth > 0) settings.WindowMaxWidth = loaded.WindowMaxWidth;
-                if (loaded.WindowMaxHeight > 0) settings.WindowMaxHeight = loaded.WindowMaxHeight;
-                if (loaded.DeviceTypes != null && loaded.DeviceTypes.Count > 0)
-                {
-                    settings.DeviceTypes = loaded.DeviceTypes.Distinct().ToList();
-                }
-                settings.IsKioskMode = loaded.IsKioskMode;
-                settings.KioskAddress = loaded.KioskAddress ?? "";
-                if (!string.IsNullOrWhiteSpace(loaded.CameraEngine))
-                {
-                    settings.CameraEngine = loaded.CameraEngine;
-                }
-                // 新增配置段：旧版 settings.xml 缺失时保留默认值
-                settings.ServerConfig = loaded.ServerConfig ?? settings.ServerConfig;
-                settings.Reporting = loaded.Reporting ?? settings.Reporting;
-                settings.Upgrade = loaded.Upgrade ?? settings.Upgrade;
-                settings.Security = loaded.Security ?? settings.Security;
-                settings.Notification = loaded.Notification ?? settings.Notification;
-                settings.RemoteConfig = loaded.RemoteConfig ?? settings.RemoteConfig;
+                ApplyLoaded(settings, loaded);
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Error loading settings: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// 把反序列化结果映射到目标实例。**独立成 public 方法是为了可测**：
+        /// 下面这 22 行是手抄字段，一旦新增属性忘了加映射，配置会**静默失效**（不报错、不警告，
+        /// 表现为"settings.xml 里明明配了、程序就是不用"）。真实事故：TerminalApiKey 因此丢过一次
+        /// （终端不发密钥 → 后台 401 → 日志采集/配置拉取全挂却查不出原因）。
+        /// tests/ThisDLL.Tests/SettingsLoadCoverageTests 用反射遍历所有公开可写属性，漏映射即测试失败。
+        /// </summary>
+        public static void ApplyLoaded(Settings settings, Settings loaded)
+        {
+            if (settings == null || loaded == null) return;
+
+            settings.HttpPort = loaded.HttpPort;
+            settings.EnableCors = loaded.EnableCors;
+            settings.ApiKey = loaded.ApiKey;
+            // 终端→控制中心 的共享密钥：旧版 settings.xml 缺失时保留默认（空 = 不发送）
+            settings.TerminalApiKey = loaded.TerminalApiKey ?? "";
+            settings.AutoStart = loaded.AutoStart;
+            settings.AutoOpenBrowser = loaded.AutoOpenBrowser;
+            settings.WindowWidth = loaded.WindowWidth;
+            settings.WindowHeight = loaded.WindowHeight;
+            settings.WindowX = loaded.WindowX;
+            settings.WindowY = loaded.WindowY;
+            // 窗口最大尺寸上限：旧版 settings.xml 缺失（或为 0）时保留默认 1280×800
+            if (loaded.WindowMaxWidth > 0) settings.WindowMaxWidth = loaded.WindowMaxWidth;
+            if (loaded.WindowMaxHeight > 0) settings.WindowMaxHeight = loaded.WindowMaxHeight;
+            if (loaded.DeviceTypes != null && loaded.DeviceTypes.Count > 0)
+            {
+                settings.DeviceTypes = loaded.DeviceTypes.Distinct().ToList();
+            }
+            settings.IsKioskMode = loaded.IsKioskMode;
+            settings.KioskAddress = loaded.KioskAddress ?? "";
+            if (!string.IsNullOrWhiteSpace(loaded.CameraEngine))
+            {
+                settings.CameraEngine = loaded.CameraEngine;
+            }
+            // 新增配置段：旧版 settings.xml 缺失时保留默认值
+            settings.ServerConfig = loaded.ServerConfig ?? settings.ServerConfig;
+            settings.Reporting = loaded.Reporting ?? settings.Reporting;
+            settings.Upgrade = loaded.Upgrade ?? settings.Upgrade;
+            settings.Security = loaded.Security ?? settings.Security;
+            settings.Notification = loaded.Notification ?? settings.Notification;
+            settings.RemoteConfig = loaded.RemoteConfig ?? settings.RemoteConfig;
         }
 
         /// <summary>写回 settings.xml（写盘时把受管键回落为本地基线，避免把远端值写进本地文件）</summary>
