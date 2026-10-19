@@ -8,8 +8,6 @@ const { $api } = useNuxtApp()
 const { toast, notify } = useToast()
 const { data: statusData, refresh: refreshStatus } = await useFetch<any>('/api/admin/system/status', { default: () => null, $fetch: $api })
 const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/admin/system/tasks', { default: () => null, $fetch: $api })
-const { data: groupsData } = await useFetch<any>('/api/admin/devices/groups', { default: () => null, $fetch: $api })
-const existingGroups = computed(() => groupsData.value?.data ?? [])
 const devices = computed(() => statusData.value?.data?.devices ?? [])
 const tasks = computed<any[]>(() => tasksData.value?.data?.tasks ?? [])
 
@@ -28,55 +26,10 @@ const sysBadge = (s: any) => {
 }
 
 // ---------- 系统命令下发 ----------
-const cmdBusy = ref('')
 const cmdLabels: Record<string, string> = {
   'restart-program': '重启自助机程序',
   reboot: '系统重启',
   shutdown: '关机'
-}
-
-// 下发范围（与 nginx 页面一致：全部终端 / 指定终端 / 分组）
-const scope = reactive({ type: 'all', deviceIds: '', groups: '' })
-
-async function runCommand(action: string) {
-  const label = cmdLabels[action] ?? action
-  // reboot/shutdown 为不可逆操作，二次确认
-  if (action === 'reboot' || action === 'shutdown') {
-    if (!window.confirm(`确定要对目标终端下发「${label}」吗？该操作会在终端空闲时执行，且不可撤销，可能造成业务中断。`)) {
-      return
-    }
-  }
-  if (scope.type === 'deviceIds' && !scope.deviceIds.trim()) {
-    notify('请填写要下发的设备 ID', false)
-    return
-  }
-  if (scope.type === 'groups' && !scope.groups.trim()) {
-    notify('请填写要下发的分组名', false)
-    return
-  }
-
-  cmdBusy.value = action
-  try {
-    const res = await $api<any>('/api/admin/system/publish-command', {
-      method: 'POST',
-      body: {
-        action,
-        scopeType: scope.type,
-        deviceIds: scope.type === 'deviceIds' ? scope.deviceIds.split(/[\s,;，；]+/).filter(Boolean) : undefined,
-        groups: scope.type === 'groups' ? scope.groups.split(/[\s,;，；]+/).filter(Boolean) : undefined
-      }
-    })
-    if (res.code === 0) {
-      notify(`已下发「${label}」命令，终端空闲时执行`)
-      await refreshTasks()
-    } else {
-      notify(res.message || '下发失败', false)
-    }
-  } catch (err: any) {
-    notify(errText(err, '下发失败'), false)
-  } finally {
-    cmdBusy.value = ''
-  }
 }
 
 // ---------- 任务取消 ----------
@@ -177,29 +130,8 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
 
     <div class="card">
       <h2>操作</h2>
-      <div class="form-grid" style="margin-bottom: 12px">
-        <div class="form-item">
-          <label>下发范围</label>
-          <select v-model="scope.type">
-            <option value="all">全部终端</option>
-            <option value="deviceIds">指定终端</option>
-            <option value="groups">分组</option>
-          </select>
-        </div>
-        <div v-if="scope.type === 'deviceIds'" class="form-item">
-          <label>设备 ID（逗号或换行分隔）</label>
-          <textarea v-model="scope.deviceIds" placeholder="SM-0001, SM-0002" />
-        </div>
-        <div v-if="scope.type === 'groups'" class="form-item">
-          <label>分组名（逗号或换行分隔）</label>
-          <input v-model="scope.groups" list="system-groups" placeholder="华北区, A组" />
-          <datalist id="system-groups"><option v-for="g in existingGroups" :key="g" :value="g" /></datalist>
-        </div>
-      </div>
       <div class="actions">
-        <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('restart-program')">重启自助机程序</button>
-        <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('reboot')">系统重启</button>
-        <button class="btn ghost" :disabled="!!cmdBusy" @click="runCommand('shutdown')">关机</button>
+        <button class="btn" @click="navigateTo('/system/publish')">+ 下发命令（新页）</button>
         <span class="sep" />
         <button class="btn ghost" @click="refreshStatus(); refreshTasks()">刷新</button>
       </div>

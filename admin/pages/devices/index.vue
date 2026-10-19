@@ -52,23 +52,16 @@ const paged = computed(() => filtered.value.slice((page.value - 1) * PAGE_SIZE, 
 watch([keyword, onlineFilter, groupFilter, sortBy], () => { page.value = 1 })
 watch(totalPages, t => { if (page.value > t) page.value = t })
 
-// ---------- 选择 ----------
+// ---------- 选择（交给 el-table 托管：row-key + reserve-selection 让跨页勾选不丢） ----------
+const tableRef = ref<any>(null)
 const selected = ref<Set<string>>(new Set())
-const visibleIds = computed(() => paged.value.map(d => d.deviceId))
-const allSelected = computed({
-  get: () => visibleIds.value.length > 0 && visibleIds.value.every(id => selected.value.has(id)),
-  set: (v: boolean) => {
-    const s = new Set(selected.value)
-    visibleIds.value.forEach(id => { v ? s.add(id) : s.delete(id) })
-    selected.value = s
-  }
-})
-function toggle(id: string) {
-  const s = new Set(selected.value)
-  s.has(id) ? s.delete(id) : s.add(id)
-  selected.value = s
+function onSelectionChange(rows: any[]) {
+  selected.value = new Set(rows.map((r: any) => r.deviceId))
 }
-const clearSelection = () => { selected.value = new Set() }
+function clearSelection() {
+  tableRef.value?.clearSelection?.()
+  selected.value = new Set()
+}
 
 // ---------- 批量分组 ----------
 const groupDraft = ref('')
@@ -105,7 +98,7 @@ async function bulkSoftDelete(restore: boolean) {
     const r: any = await $api('/api/admin/devices/bulk-delete', { method: 'POST', body: { deviceIds: ids, restore } })
     if (r.code !== 0) throw new Error(r.message || '操作失败')
     notify(`${restore ? '已恢复' : '已逻辑删除'} ${r?.data?.updated ?? ids.length} 台设备`)
-    selected.value = new Set()
+    clearSelection()
     await refresh()
   } catch (e: any) {
     notify(e?.data?.message ?? e?.message ?? '操作失败', false)
@@ -208,111 +201,127 @@ async function publishUpgrade() {
   <div>
 
     <div class="toolbar">
-      <input v-model="keyword" placeholder="搜索 名称 / 设备 ID / 分组" />
-      <select v-model="onlineFilter">
-        <option value="">全部状态</option>
-        <option value="online">在线</option>
-        <option value="offline">离线</option>
-      </select>
-      <select v-model="groupFilter">
-        <option value="">全部分组</option>
-        <option v-for="g in groups" :key="g" :value="g">{{ g }}</option>
-      </select>
-      <select v-model="sortBy">
-        <option value="lastSeen">按最近上报</option>
-        <option value="name">按名称</option>
-        <option value="group">按分组</option>
-        <option value="reports">按上报条数</option>
-      </select>
-      <button class="btn ghost" @click="refresh()">刷新</button>
-      <span class="spacer" />
-      <label class="muted" style="display: flex; align-items: center; gap: 6px; margin-right: 10px;">
-        <input v-model="showDeleted" type="checkbox" /> 显示已删除
-      </label>
+      <el-input v-model="keyword" placeholder="搜索 名称 / 设备 ID / 分组" clearable style="width: 240px" />
+      <el-select v-model="onlineFilter" placeholder="全部状态" style="width: 120px">
+        <el-option value="" label="全部状态" />
+        <el-option value="online" label="在线" />
+        <el-option value="offline" label="离线" />
+      </el-select>
+      <el-select v-model="groupFilter" placeholder="全部分组" style="width: 140px">
+        <el-option value="" label="全部分组" />
+        <el-option v-for="g in groups" :key="g" :value="g" :label="g" />
+      </el-select>
+      <el-select v-model="sortBy" style="width: 140px">
+        <el-option value="lastSeen" label="按最近上报" />
+        <el-option value="name" label="按名称" />
+        <el-option value="group" label="按分组" />
+        <el-option value="reports" label="按上报条数" />
+      </el-select>
+      <el-button @click="refresh()">刷新</el-button>
+      <span style="flex: 1"></span>
+      <el-checkbox v-model="showDeleted">显示已删除</el-checkbox>
       <span class="muted">共 {{ filtered.length }} / {{ all.length }} 台</span>
     </div>
 
     <div v-if="selected.size" class="bulk-bar">
       <span>已选 <b>{{ selected.size }}</b> 台</span>
-      <input v-model="groupDraft" class="input" placeholder="分组名，如：华北区" />
-      <button class="btn" :disabled="bulkBusy" @click="applyBulkGroup(groupDraft)">归入该分组</button>
-      <button class="btn ghost" :disabled="bulkBusy" @click="applyBulkGroup('')">移出分组</button>
+      <el-input v-model="groupDraft" placeholder="分组名，如：华北区" style="width: 180px" />
+      <el-button :disabled="bulkBusy" @click="applyBulkGroup(groupDraft)">归入该分组</el-button>
+      <el-button :disabled="bulkBusy" @click="applyBulkGroup('')">移出分组</el-button>
 
-      <span class="sep" />
+      <el-divider direction="vertical" />
 
-      <button class="btn ghost" :disabled="bulkBusy" @click="bulkSoftDelete(false)">逻辑删除</button>
-      <button class="btn ghost" :disabled="bulkBusy" @click="bulkSoftDelete(true)">恢复</button>
+      <el-button :disabled="bulkBusy" @click="bulkSoftDelete(false)">逻辑删除</el-button>
+      <el-button :disabled="bulkBusy" @click="bulkSoftDelete(true)">恢复</el-button>
 
-      <span class="sep" />
+      <el-divider direction="vertical" />
 
       <span class="muted">nginx：</span>
-      <button
+      <el-button
         v-for="(label, action) in actionLabels"
         :key="action"
-        class="btn ghost"
         :disabled="!!cmdBusy"
         @click="runNginxCommand(action)"
-      >{{ label }}</button>
+      >{{ label }}</el-button>
 
-      <span class="sep" />
+      <el-divider direction="vertical" />
 
       <span class="muted">升级：</span>
-      <select v-model="targetTaskId" class="input" :disabled="!activeTasks.length">
-        <option value="">{{ activeTasks.length ? '选择升级任务…' : '暂无进行中的升级任务' }}</option>
-        <option v-for="t in activeTasks" :key="t.id" :value="t.id">v{{ t.version }} · {{ t.id }}</option>
-      </select>
-      <button class="btn" :disabled="upBusy || !targetTaskId" @click="publishUpgrade">
-        {{ upBusy ? '下发中…' : '下发升级' }}
-      </button>
+      <el-select
+        v-model="targetTaskId"
+        :disabled="!activeTasks.length"
+        :placeholder="activeTasks.length ? '选择升级任务' : '暂无进行中的升级任务'"
+        style="width: 200px"
+      >
+        <el-option v-for="t in activeTasks" :key="t.id" :value="t.id" :label="`v${t.version} · ${t.id}`" />
+      </el-select>
+      <el-button type="primary" :disabled="upBusy || !targetTaskId" :loading="upBusy" @click="publishUpgrade">
+        下发升级
+      </el-button>
 
-      <button class="btn ghost" @click="clearSelection">清空选择</button>
+      <el-button link @click="clearSelection">清空选择</el-button>
     </div>
 
     <div class="card">
-      <div v-if="all.length" class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th><input type="checkbox" v-model="allSelected" /></th>
-              <th>名称</th><th>设备 ID</th><th>在线</th><th>版本</th><th>分组</th>
-              <th>首次接入</th><th>最近上报</th><th>上报条数</th><th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="d in paged" :key="d.deviceId">
-              <td><input type="checkbox" :checked="selected.has(d.deviceId)" @change="toggle(d.deviceId)" /></td>
-              <td>
-                {{ deviceLabel(d) }}
-                <span v-if="d.deletedAt" class="badge off" style="margin-left: 6px;">已删除</span>
-              </td>
-              <td class="mono">{{ d.deviceId }}</td>
-              <td><StatusBadge :status="d.online ? 'online' : 'offline'" :label="d.online ? '在线' : '离线'" /></td>
-              <td class="mono">v{{ d.appVersion || '-' }}</td>
-              <td>
-                <span v-for="g in (d.groups ?? [])" :key="g" class="badge info" style="margin-right: 4px;">{{ g }}</span>
-                <span v-if="!(d.groups ?? []).length" class="muted">-</span>
-              </td>
-              <td class="muted">{{ fmtTime(d.firstSeen) }}</td>
-              <td class="muted" :title="fmtTime(d.lastSeen)">{{ fmtAgo(d.lastSeen) }}</td>
-              <td>{{ d.reportCount }}</td>
-              <td style="white-space: nowrap;">
-                <NuxtLink :to="`/devices/${d.deviceId}`" style="color: var(--primary)">详情</NuxtLink>
-                <button v-if="!d.deletedAt" class="btn ghost small" style="margin-left: 8px;" @click="softDeleteOne(d)">逻辑删除</button>
-                <button v-else class="btn ghost small" style="margin-left: 8px;" @click="restoreOne(d)">恢复</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <el-table
+        v-if="all.length"
+        ref="tableRef"
+        :data="paged"
+        row-key="deviceId"
+        style="width: 100%"
+        @selection-change="onSelectionChange"
+      >
+        <el-table-column type="selection" width="44" reserve-selection />
+        <el-table-column label="名称" min-width="170">
+          <template #default="{ row: d }">
+            {{ deviceLabel(d) }}
+            <el-tag v-if="d.deletedAt" size="small" type="info" style="margin-left: 6px;">已删除</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="设备 ID" min-width="210">
+          <template #default="{ row: d }"><span class="mono">{{ d.deviceId }}</span></template>
+        </el-table-column>
+        <el-table-column label="在线" width="90">
+          <template #default="{ row: d }">
+            <StatusBadge :status="d.online ? 'online' : 'offline'" :label="d.online ? '在线' : '离线'" />
+          </template>
+        </el-table-column>
+        <el-table-column label="版本" width="90">
+          <template #default="{ row: d }"><span class="mono">v{{ d.appVersion || '-' }}</span></template>
+        </el-table-column>
+        <el-table-column label="分组" min-width="160">
+          <template #default="{ row: d }">
+            <el-tag v-for="g in (d.groups ?? [])" :key="g" size="small" style="margin-right: 4px;">{{ g }}</el-tag>
+            <span v-if="!(d.groups ?? []).length" class="muted">-</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="首次接入" width="150">
+          <template #default="{ row: d }"><span class="muted">{{ fmtTime(d.firstSeen) }}</span></template>
+        </el-table-column>
+        <el-table-column label="最近上报" width="120">
+          <template #default="{ row: d }">
+            <span class="muted" :title="fmtTime(d.lastSeen)">{{ fmtAgo(d.lastSeen) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="reportCount" label="上报条数" width="100" />
+        <el-table-column label="操作" width="170" fixed="right">
+          <template #default="{ row: d }">
+            <NuxtLink :to="`/devices/${d.deviceId}`" style="color: var(--primary); margin-right: 8px;">详情</NuxtLink>
+            <el-button v-if="!d.deletedAt" link type="danger" size="small" @click="softDeleteOne(d)">逻辑删除</el-button>
+            <el-button v-else link type="primary" size="small" @click="restoreOne(d)">恢复</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
       <div v-else class="empty">暂无设备接入</div>
       <div v-if="all.length && !filtered.length" class="empty">没有符合筛选条件的设备</div>
 
-      <AppPagination
+      <el-pagination
         v-if="filtered.length > PAGE_SIZE"
-        :page="page"
-        :total-pages="totalPages"
+        v-model:current-page="page"
+        :page-size="PAGE_SIZE"
         :total="filtered.length"
-        @change="p => (page = p)"
+        layout="total, prev, pager, next"
+        style="margin-top: 14px; justify-content: flex-end"
       />
     </div>
 

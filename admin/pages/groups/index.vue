@@ -40,11 +40,9 @@
             </div>
           </div>
 
-          <el-empty
-            v-if="!filteredGroups.length"
-            :description="groups.length ? '没有匹配的分组' : '还没有分组'"
-            :image-size="60"
-          />
+          <div v-if="!filteredGroups.length" class="empty">
+            {{ groups.length ? '没有匹配的分组' : '还没有分组' }}
+          </div>
         </div>
       </el-card>
 
@@ -124,7 +122,7 @@
           </el-table-column>
         </el-table>
 
-        <el-empty v-else description="左侧选择或新建一个分组" :image-size="80" />
+        <div v-else class="empty">左侧选择或新建一个分组</div>
       </el-card>
     </div>
 
@@ -161,7 +159,7 @@
           <el-tag v-for="gname in d.groups ?? []" :key="gname" size="small" effect="plain">{{ gname }}</el-tag>
           <span v-if="!(d.groups ?? []).length" class="muted">未分组</span>
         </label>
-        <el-empty v-if="!candidates.length" description="没有匹配的设备" :image-size="60" />
+        <div v-if="!candidates.length" class="empty">没有匹配的设备</div>
       </div>
       <template #footer>
         <el-button @click="addOpen = false">取消</el-button>
