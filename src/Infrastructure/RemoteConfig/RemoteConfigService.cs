@@ -296,8 +296,10 @@ namespace ThisDLL.Infrastructure.RemoteConfig
         }
 
         /// <summary>
-        /// 下次拉取等待时长：正常=配置周期；连续失败时按 2 的幂退避（5→10→20→30 分钟封顶），
-        /// 避免控制中心故障期间被所有终端按固定节拍持续冲击；任一次成功立即回到正常周期。
+        /// 下次拉取等待时长：正常=配置周期；连续失败时**先做有界快重试，再按 2 的幂退避**
+        /// （5→10→20→30 分钟封顶）。既避免控制中心故障期间被所有终端按固定节拍持续冲击，
+        /// 又不会因「终端先起、后台后起」而空等一个完整周期（实测该窗口最长 5 分钟，
+        /// 表现为"配置明明下发了、插件就是不启动"）。任一次成功立即回到正常周期。
         /// </summary>
         private TimeSpan ComputeWait(FetchOutcome outcome)
         {
@@ -308,7 +310,13 @@ namespace ThisDLL.Infrastructure.RemoteConfig
             }
 
             var failures = Math.Max(1, Volatile.Read(ref _consecutiveFailures));
-            var factor = Math.Pow(2, Math.Min(failures - 1, 3)); // 1/2/4/8
+
+            // 前 3 次失败：1 分钟快重试。最多多 3 次请求（有界），对服务端压力可忽略，
+            // 覆盖启动/重启瞬间后台尚未就绪、或网络刚从断到通的场景。
+            if (failures <= 3) return TimeSpan.FromMinutes(1);
+
+            // 第 4 次起进入退避阶梯：base / 2× / 4× / 8×，30 分钟封顶
+            var factor = Math.Pow(2, Math.Min(failures - 4, 3));
             return TimeSpan.FromMinutes(Math.Min(baseMinutes * factor, 30));
         }
 

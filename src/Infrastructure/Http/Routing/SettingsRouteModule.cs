@@ -38,6 +38,8 @@ namespace ThisDLL.Infrastructure.Http.Routing
             routes["GET:/system/remote-config"] = HandleRemoteConfigStatusAsync;
             // 一键重置：清除本机已生效的下发覆盖，回落本地配置
             routes["POST:/system/remote-config/reset"] = HandleRemoteConfigResetAsync;
+            // 立即补拉：唤醒拉取循环（后台刚起来 / 网络刚恢复时不用等周期，也不用重启终端）
+            routes["POST:/system/remote-config/refresh"] = HandleRemoteConfigRefreshAsync;
         }
 
         private async Task HandleServerConfigGetAsync(HttpListenerContext context, string path)
@@ -77,6 +79,13 @@ namespace ThisDLL.Infrastructure.Http.Routing
                 }
 
                 var outcome = await _serverConfigService.VerifyAsync(intranetUrl, extranetUrl);
+
+                // 连通性刚验证通过 ⇒ 立即补拉一次远程配置。
+                // 解决「终端先起、后台后起」时插件读不到 enabled=true、要空等一个完整周期的坑。
+                if (outcome.Passed)
+                {
+                    try { _remoteConfigService()?.TriggerNow(); } catch { /* 触发失败不影响验证结果 */ }
+                }
 
                 await SendJsonResponseAsync(context, HttpStatusCode.OK, new
                 {
@@ -258,6 +267,37 @@ namespace ThisDLL.Infrastructure.Http.Routing
             catch (Exception ex)
             {
                 Logger.Error("[RemoteConfig] 一键重置失败", ex);
+                await SendInternalErrorAsync(context);
+            }
+        }
+
+        /// <summary>立即补拉远程配置（唤醒拉取循环；后台刚起来/网络刚恢复时免等一个周期，也不用重启终端）</summary>
+        private async Task HandleRemoteConfigRefreshAsync(HttpListenerContext context, string path)
+        {
+            if (!ValidateApiKey(context.Request))
+            {
+                await SendJsonResponseAsync(context, HttpStatusCode.Unauthorized,
+                    new { status = "error", message = "Invalid API Key" });
+                return;
+            }
+
+            try
+            {
+                var remoteConfigService = _remoteConfigService();
+                if (remoteConfigService == null)
+                {
+                    await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                        new { status = "error", message = "远程配置服务未初始化" });
+                    return;
+                }
+
+                remoteConfigService.TriggerNow();
+                await SendJsonResponseAsync(context, HttpStatusCode.OK,
+                    new { status = "success", message = "已触发立即补拉，结果见日志与配置快照" });
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("[RemoteConfig] 立即补拉失败", ex);
                 await SendInternalErrorAsync(context);
             }
         }
