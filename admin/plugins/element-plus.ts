@@ -1,3 +1,7 @@
+// 样式在插件里 import（打包器一定会处理；nuxt.config 的 css 数组曾未解析到包内路径，导致组件无样式）
+import 'element-plus/dist/index.css'
+import '../assets/css/element-theme.css'
+
 import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 
