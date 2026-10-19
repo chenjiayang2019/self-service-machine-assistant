@@ -106,8 +106,12 @@
 <script setup lang="ts">
 useHead({ title: '设备分组' })
 
-const { data: groupsData, refresh: refreshGroups } = await useFetch<any>('/api/admin/groups', { default: () => null, $fetch: $api })
-const { data: devicesData, refresh: refreshDevices } = await useFetch<any>('/api/admin/devices', { default: () => null, $fetch: $api })
+const { notify } = useToast()
+// 显式取注入了鉴权头的 api 函数：新页面在部分构建下拿不到 $api 的自动导入（曾导致 500 "undefined"）
+const api = (useNuxtApp() as any).$api as any
+
+const { data: groupsData, refresh: refreshGroups } = await useFetch<any>('/api/admin/groups', { default: () => null, $fetch: api })
+const { data: devicesData, refresh: refreshDevices } = await useFetch<any>('/api/admin/devices', { default: () => null, $fetch: api })
 
 const groups = computed<any[]>(() => groupsData.value?.data?.groups ?? [])
 const allDevices = computed<any[]>(() => devicesData.value?.data?.devices ?? [])
@@ -143,7 +147,7 @@ async function createGroup() {
   const name = window.prompt('分组名称（最多 40 字）')?.trim()
   if (!name) return
   try {
-    await $api('/api/admin/groups', { method: 'POST', body: { name } })
+    await api(`/api/admin/groups`, { method: 'POST', body: { name } })
     notify('分组已创建')
     await refreshAll()
     current.value = name
@@ -154,7 +158,7 @@ async function renameGroup(g: any) {
   const name = window.prompt('新的分组名称（会同步更新组内设备的归属）', g.name)?.trim()
   if (!name || name === g.name) return
   try {
-    const r: any = await $api(`/api/admin/groups/${encodeURIComponent(g.name)}`, { method: 'PATCH', body: { name } })
+    const r: any = await api(`/api/admin/groups/${encodeURIComponent(g.name)}`, { method: 'PATCH', body: { name } })
     notify(`已改名，同步更新 ${r?.data?.renamedDevices ?? 0} 台设备`)
     if (current.value === g.name) current.value = name
     await refreshAll()
@@ -165,7 +169,7 @@ async function removeGroup(g: any) {
   if (g.deviceCount > 0) { notify(`分组内还有 ${g.deviceCount} 台设备，请先移出`, false); return }
   if (!window.confirm(`确认删除分组「${g.name}」？\n（软删除，不会删除任何设备）`)) return
   try {
-    await $api(`/api/admin/groups/${encodeURIComponent(g.name)}`, { method: 'DELETE' })
+    await api(`/api/admin/groups/${encodeURIComponent(g.name)}`, { method: 'DELETE' })
     notify('分组已删除（软删）')
     if (current.value === g.name) current.value = ''
     await refreshAll()
@@ -182,7 +186,7 @@ async function confirmAdd() {
   if (!addSelected.value.length) return
   try {
     // 复用批量归组接口：只改 devices.group_name，不复制、不删除设备
-    await $api('/api/admin/devices/bulk-group', { method: 'POST', body: { deviceIds: addSelected.value, group: current.value } })
+    await api('/api/admin/devices/bulk-group', { method: 'POST', body: { deviceIds: addSelected.value, group: current.value } })
     notify(`已加入 ${addSelected.value.length} 台设备`)
     addOpen.value = false
     await refreshAll()
@@ -192,7 +196,7 @@ async function confirmAdd() {
 async function removeDevice(d: any) {
   if (!window.confirm(`把设备「${d.deviceId}」移出分组？\n（只清空归属，不删除设备记录）`)) return
   try {
-    await $api('/api/admin/devices/bulk-group', { method: 'POST', body: { deviceIds: [d.deviceId], group: '' } })
+    await api('/api/admin/devices/bulk-group', { method: 'POST', body: { deviceIds: [d.deviceId], group: '' } })
     notify('已移出分组')
     await refreshAll()
   } catch (e) { notify(errMsg(e), false) }
