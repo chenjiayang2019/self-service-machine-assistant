@@ -7,13 +7,20 @@
       <el-button @click="navigateTo('/nginx')">返回列表</el-button>
     </div>
 
-    <el-card shadow="never" style="max-width: 760px;">
-      <el-form label-width="110px">
-        <el-form-item label="版本号" required>
-          <el-input v-model="form.version" placeholder="如 1.3.0（必须大于线上版本）" style="max-width: 280px;" />
+    <el-card shadow="never" class="pub-card">
+      <el-form label-width="110px" class="pub-form">
+        <el-form-item label="版本号" required class="half">
+          <el-input v-model="form.version" placeholder="如 1.3.0（必须大于线上版本）" />
         </el-form-item>
 
-        <el-form-item label="前端包" required>
+        <el-form-item label="发布范围" required class="half">
+          <el-radio-group v-model="form.scopeType">
+            <el-radio-button value="deviceIds">指定设备</el-radio-button>
+            <el-radio-button value="all">全部终端</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+
+        <el-form-item label="前端包" required class="full">
           <el-upload
             :show-file-list="false"
             :http-request="doUpload"
@@ -42,14 +49,7 @@
           </el-upload>
         </el-form-item>
 
-        <el-form-item label="发布范围" required>
-          <el-radio-group v-model="form.scopeType">
-            <el-radio-button value="deviceIds">指定设备</el-radio-button>
-            <el-radio-button value="all">全部终端</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-
-        <el-form-item v-if="form.scopeType === 'deviceIds'" label="选择设备">
+        <el-form-item v-if="form.scopeType === 'deviceIds'" label="选择设备" class="full">
           <el-select v-model="form.deviceIds" multiple filterable placeholder="搜索并选择设备" style="width: 100%;">
             <el-option v-for="d in devices" :key="d.deviceId" :value="d.deviceId" :label="`${d.deviceName || d.deviceId}（${d.deviceId}）`" />
           </el-select>
@@ -147,6 +147,14 @@ async function submit() {
 .page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .page-head h1 { margin: 0; font-size: 20px; }
 .page-head .muted { font-size: 13px; }
+.mono { font-family: ui-monospace, monospace; font-size: 12px; }
+.muted { color: var(--muted, #94a3b8); }
+</style>
+<style scoped>
+/* 铺满全宽 + 双列表单 */
+.pub-card { width: 100%; }
+.pub-form { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
+.pub-form :deep(.el-form-item.full) { grid-column: 1 / -1; }
 .mono { font-family: ui-monospace, monospace; font-size: 12px; }
 .muted { color: var(--muted, #94a3b8); }
 </style>
