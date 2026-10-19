@@ -591,6 +591,17 @@ namespace ThisDLL.UI.Forms
 
         private void ExitButton_Click(object sender, EventArgs e)
         {
+            // 二次确认：自助机基本是触摸屏，一指点到「退出」就停整机（实测一天发生 3 次）。
+            // 默认按钮放在「否」上，回车/误触空格都不会直接退出。
+            var confirm = MessageBox.Show(
+                this,
+                "确定要退出自助机吗？\n\n退出后视频流与内置前端服务会一并停止，需要人工重新启动。",
+                "退出确认",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);
+            if (confirm != DialogResult.Yes) return;
+
             // 恢复的直接退出入口：经 ExitGuard 统一授权后优雅退出
             if (_exitGuard != null)
             {
