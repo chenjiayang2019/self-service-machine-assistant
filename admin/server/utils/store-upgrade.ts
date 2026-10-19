@@ -19,7 +19,7 @@ export interface UpgradeTask {
   window?: { start?: string; end?: string }
   forceUpgrade: boolean
   releaseNote?: string
-  status: 'active' | 'cancelled'
+  status: 'active' | 'cancelled' | 'success'
   createdAt: string
 }
 
@@ -208,6 +208,30 @@ export function findUpgradeForDevice(
 
 // ---------- 升级结果上报 ----------
 
+/**
+ * 终态收敛：作用域为 deviceIds 的任务，当所有目标设备都上报过成功（verify/install success）时置为 success。
+ * 实测问题：升级成功后任务永远停在 active，页面看着像"还在升级"。
+ * all / groups 无法可靠算出目标总数，保持 active（页面已有「成功 N 台」统计可看）。
+ */
+function convergeTaskIfAllSucceeded(taskId: string) {
+  const task = db.prepare('SELECT scope_type, scope_device_ids, status FROM upgrade_tasks WHERE id = ?').get(taskId) as any
+  if (!task || task.status !== 'active' || task.scope_type !== 'deviceIds' || !task.scope_device_ids) return
+
+  let targets: string[] = []
+  try { targets = JSON.parse(task.scope_device_ids) || [] } catch { return }
+  if (targets.length === 0) return
+
+  const rows = db.prepare(`
+    SELECT DISTINCT device_id FROM upgrade_reports
+    WHERE task_id = ? AND stage IN ('verify','install') AND result = 'success'
+  `).all(taskId) as any[]
+  const done = new Set(rows.map(r => r.device_id))
+
+  if (targets.every(t => done.has(t))) {
+    db.prepare("UPDATE upgrade_tasks SET status = 'success' WHERE id = ? AND status = 'active'").run(taskId)
+  }
+}
+
 export function recordUpgradeReport(record: {
   deviceId: string; taskId: string; version?: string
   stage: string; result: string; message?: string
@@ -223,4 +247,9 @@ export function recordUpgradeReport(record: {
       SELECT id FROM upgrade_reports ORDER BY id DESC LIMIT ?
     )
   `).run(UPGRADE_REPORT_LIMIT)
+
+  // 成功回执到达 ⇒ 检查该任务是否已全部完成，完成则收敛为 success（否则永远停在 active）
+  if ((record.stage === 'verify' || record.stage === 'install') && record.result === 'success') {
+    convergeTaskIfAllSucceeded(record.taskId)
+  }
 }

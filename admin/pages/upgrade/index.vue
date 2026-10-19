@@ -255,7 +255,7 @@ async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
               <td><button class="link-num" @click="openDetail(t, 'reached')">{{ t.stats.reachedDevices }}</button></td>
               <td><button class="link-num" style="color: var(--ok)" @click="openDetail(t, 'success')">{{ t.stats.successDevices }}</button></td>
               <td><button class="link-num" style="color: var(--err)" @click="openDetail(t, 'failed')">{{ t.stats.failedDevices }}</button></td>
-              <td><span class="badge" :class="t.status === 'active' ? 'info' : 'off'">{{ t.status === 'active' ? '进行中' : '已取消' }}</span></td>
+              <td><span class="badge" :class="t.status === 'active' ? 'info' : t.status === 'success' ? 'ok' : 'off'">{{ t.status === 'active' ? '进行中' : t.status === 'success' ? '已完成' : '已取消' }}</span></td>
               <td class="muted">{{ fmtTime(t.createdAt) }}</td>
             </tr>
           </tbody>

@@ -43,6 +43,12 @@ export default defineEventHandler(async (event) => {
     throw fail(400, 'windowEnd 不是有效的时间')
   }
 
+  // 实测坑：既没时间窗、也没勾「紧急强更」时，终端侧 `Window?.Contains(now) ?? false` 恒为 false，
+  // 任务会永远停在"等待升级时间窗口"且页面只显示 active ⇒ 在这里直接拦掉，别让它变成僵尸任务。
+  if (!body?.forceUpgrade && !body?.windowStart && !body?.windowEnd) {
+    throw fail(400, '请填写升级时间窗（windowStart/windowEnd），或勾选「紧急强更（forceUpgrade）」；两者都不填时终端会一直等待时间窗而永不升级')
+  }
+
   const task: UpgradeTask = {
     id: `UP${Date.now().toString().slice(-8)}${Math.floor(Math.random() * 90 + 10)}`,
     version,

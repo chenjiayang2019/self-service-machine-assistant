@@ -4,6 +4,8 @@ import { recordUpgradeReport } from '../../../utils/store'
 export default defineEventHandler(async (event) => {
   const body = await readBody<Record<string, any>>(event)
   if (!body?.deviceId || !body?.taskId) {
+    // 真状态码：终端只看 IsSuccessStatusCode，用「200 + body.code=400」会把失败伪装成成功
+    setResponseStatus(event, 400)
     return { code: 400, message: 'deviceId and taskId are required' }
   }
 
