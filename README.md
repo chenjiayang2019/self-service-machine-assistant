@@ -843,11 +843,15 @@ node .output/server/index.mjs   # 默认 :3000
     if (wait > 0) { if (!timer) timer = setTimeout(send, wait); return }
     last = Date.now(); send()
   }
-  ;['touchstart', 'touchmove', 'pointerdown', 'mousedown', 'mousemove', 'keydown', 'scroll', 'click']
+  ;['touchstart', 'touchmove', 'pointerdown', 'click', 'keydown', 'scroll']
     .forEach(function (ev) { window.addEventListener(ev, ping, { passive: true }) })
   send()   // 页面打开即报一次
 })()
 ```
+
+> **不要监听 `mousemove` / `mousedown`**：kiosk 全屏页上鼠标轻微滑动就会持续发心跳，`IdleTracker` 被不断归零，
+> 空闲门控（前端热加载、系统重启）将**永远不触发**——实测就这样把"真前端部署"堵了两小时。
+> 只上报**明确交互**（触摸、点击、按键、滚动）。
 
 | 约定 | 说明 |
 | --- | --- |
