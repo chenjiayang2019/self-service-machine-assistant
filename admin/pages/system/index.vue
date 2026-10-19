@@ -244,7 +244,7 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
               </td>
               <td><button class="link-num" style="color: var(--ok)" @click="openTaskDetail(t, 'success')">{{ t.stats.successDevices }}</button></td>
               <td><button class="link-num" style="color: var(--err)" @click="openTaskDetail(t, 'failed')">{{ t.stats.failedDevices }}</button></td>
-              <td><span class="badge" :class="t.status === 'active' ? 'info' : 'off'">{{ t.status === 'active' ? '进行中' : '已取消' }}</span></td>
+              <td><span class="badge" :class="t.status === 'active' ? 'info' : t.status === 'success' ? 'ok' : 'off'">{{ t.status === 'active' ? '进行中' : t.status === 'success' ? '已完成' : '已取消' }}</span></td>
               <td class="muted">{{ fmtTime(t.createdAt) }}</td>
               <td>
                 <button v-if="t.status === 'active'" class="btn ghost small" @click="cancelTask(t.id)">取消</button>

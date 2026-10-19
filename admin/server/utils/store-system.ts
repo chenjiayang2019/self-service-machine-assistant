@@ -21,7 +21,7 @@ export interface SystemTask {
     groups?: string[]
   }
   force: boolean
-  status: 'active' | 'cancelled'
+  status: 'active' | 'cancelled' | 'success'
   createdAt: string
 }
 
@@ -172,6 +172,30 @@ export function findSystemTaskForDevice(deviceId: string): (Pick<SystemTask, 'id
   return null
 }
 
+/**
+ * 终态收敛：作用域为 deviceIds 的任务，所有目标设备都上报过 verify/success 时置为 success。
+ * 系统命令的成功阶段是 **verify**（终端重启/开机后 ProcessPendingVerification 补报），与升级(verify/install)、
+ * 前端(install/command) 都不同——照抄会永远不触发。all / groups 算不出可靠总数，保持 active。
+ */
+function convergeSystemTaskIfAllSucceeded(taskId: string) {
+  const task = db.prepare('SELECT scope_type, scope_device_ids, status FROM system_tasks WHERE id = ?').get(taskId) as any
+  if (!task || task.status !== 'active' || task.scope_type !== 'deviceIds' || !task.scope_device_ids) return
+
+  let targets: string[] = []
+  try { targets = JSON.parse(task.scope_device_ids) || [] } catch { return }
+  if (targets.length === 0) return
+
+  const rows = db.prepare(`
+    SELECT DISTINCT device_id FROM system_reports
+    WHERE task_id = ? AND stage = 'verify' AND result = 'success'
+  `).all(taskId) as any[]
+  const done = new Set(rows.map(r => r.device_id))
+
+  if (targets.every(t => done.has(t))) {
+    db.prepare("UPDATE system_tasks SET status = 'success' WHERE id = ? AND status = 'active'").run(taskId)
+  }
+}
+
 export function recordSystemReport(record: {
   deviceId: string; taskId: string; type?: string
   stage: string; result: string; message?: string
@@ -181,6 +205,11 @@ export function recordSystemReport(record: {
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(new Date().toISOString(), record.deviceId, record.taskId,
     record.type ?? null, record.stage, record.result, record.message ?? null)
+
+  // 成功回执（重启后补报的 verify/success）到达 ⇒ 检查是否全部目标完成
+  if (record.stage === 'verify' && record.result === 'success') {
+    convergeSystemTaskIfAllSucceeded(record.taskId)
+  }
 }
 
 /** 取消任务（终端不再拉取；已下发但未完成的将停在取消态） */
