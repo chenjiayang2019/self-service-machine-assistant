@@ -61,6 +61,18 @@ async function get(url, withToken = true) {
   return { status: res.status, json, text }
 }
 
+async function post(url, body) {
+  const res = await fetch(BASE + url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body ?? {})
+  })
+  const text = await res.text()
+  let json = null
+  try { json = JSON.parse(text) } catch { /* 同上 */ }
+  return { status: res.status, json, text }
+}
+
 const TASK_STATUS = new Set(['active', 'success', 'cancelled'])
 
 /** 设备视图必须同时有 group（主分组，兼容旧字段）与 groups（完整归属），否则页面按 groups 渲染会显示空 */
@@ -158,6 +170,21 @@ for (const [name, url] of [
     return checkTasks(url, r.json?.data?.tasks)
   })
 }
+
+// ---------- 6. 审计日志清理接口不能被非法输入带偏 ----------
+// 真实事故：clear.post.ts 原来写 `Number(body?.beforeDays ?? 0)`，而 store 里又 `Number(NaN) || 0`，
+// 于是 beforeDays 拼错/漏传/传 null 都会退化成 0 = 清空全部。实测 {beforeDays:"abc"} → 200 且删 105 行。
+// 这条断言只发非法请求（修好后必然 400、什么都不删），不会破坏数据。
+const totalBefore = (await get('/api/admin/oplog?page=1&pageSize=1')).json?.data?.total
+await checkAsync('POST /api/admin/oplog/clear 非法 beforeDays 必须 400 且不删日志', async () => {
+  const r = await post('/api/admin/oplog/clear', { beforeDays: 'abc' })
+  if (r.status !== 400) return `期望 400，实际 ${r.status}（非法值被当成「清空全部」了）`
+  const totalAfter = (await get('/api/admin/oplog?page=1&pageSize=1')).json?.data?.total
+  if (typeof totalBefore === 'number' && totalAfter !== totalBefore) {
+    return `非法请求把审计日志从 ${totalBefore} 条删到 ${totalAfter} 条`
+  }
+  return true
+})
 
 // ---------- 汇总 ----------
 console.log(`  结果: ${pass} 通过, ${fail} 失败`)

@@ -96,9 +96,17 @@ export function listAdminOperationLogs(opts: {
   }
 }
 
-/** 清理操作日志：beforeDays<=0 清空全部，否则删除该天数之前的记录；返回删除条数 */
+/**
+ * 清理操作日志：beforeDays=0 清空全部，>0 删除该天数之前的记录；返回删除条数。
+ *
+ * 非法值（NaN / 负数 / Infinity）**一律不删**并返回 0 —— 宁可什么都不做，也不要把审计日志
+ * 整表清掉。调用方（/api/admin/oplog/clear）已在边界上做了 400 校验，这里是第二道防线：
+ * `Number(NaN) || 0` 这种写法会把拼错的天数悄悄变成「清空全部」。
+ */
 export function clearAdminOperationLogs(beforeDays: number): number {
-  const days = Number(beforeDays) || 0
+  const days = Number(beforeDays)
+  if (!Number.isFinite(days) || days < 0) return 0
+
   const res = days > 0
     ? db.prepare('DELETE FROM admin_op_logs WHERE ts < ?').run(new Date(Date.now() - days * 86400000).toISOString())
     : db.prepare('DELETE FROM admin_op_logs').run()
