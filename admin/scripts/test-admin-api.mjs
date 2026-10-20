@@ -186,6 +186,22 @@ await checkAsync('POST /api/admin/oplog/clear 非法 beforeDays 必须 400 且�
   return true
 })
 
+// ---------- 7. 配置作用域不能被拼错带偏 ----------
+// 真实事故：config/set|batch|delete 原来都写 `body?.scope === 'device' ? 'device' : 'global'`，
+// 把 scope 拼成 'devcie' 不会报错，而是静默写到**全局** —— 一条只该给单台设备的配置会下发给全部终端
+// （实测把 reporting.deviceName 写进了 global，等于给所有终端改名）。delete 更狠：会删掉全局默认值。
+// 这两条只发非法请求，修好后必然 400、不产生任何写入。
+for (const [name, url, payload] of [
+  ['set', '/api/admin/config/set', { scope: 'devcie', deviceId: 'SM-TEST', key: 'reporting.enabled', value: false }],
+  ['delete', '/api/admin/config/delete', { scope: 'devcie', deviceId: 'SM-TEST', key: 'reporting.enabled' }],
+  ['batch', '/api/admin/config/batch', { scope: 'devcie', deviceId: 'SM-TEST', items: { 'reporting.enabled': false } }]
+]) {
+  await checkAsync(`POST ${url} 未知 scope 必须 400（${name}）`, async () => {
+    const r = await post(url, payload)
+    return r.status === 400 ? true : `期望 400，实际 ${r.status}（会静默写到全局）`
+  })
+}
+
 // ---------- 汇总 ----------
 console.log(`  结果: ${pass} 通过, ${fail} 失败`)
 if (fail) {

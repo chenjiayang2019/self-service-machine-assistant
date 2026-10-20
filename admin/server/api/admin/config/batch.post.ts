@@ -1,4 +1,5 @@
 import { fail } from '../../../utils/http-error'
+import { parseConfigScope } from '../../../utils/config-scope'
 import { validateValue } from '../../../utils/configSchema'
 import { setConfigBatch } from '../../../utils/store'
 
@@ -7,13 +8,10 @@ import { setConfigBatch } from '../../../utils/store'
 // 全部通过后在同一事务内写入，配置版本号只自增一次（终端只会拉取到最终版本）。
 export default defineEventHandler(async (event) => {
   const body = await readBody<Record<string, any>>(event)
-  const scope = body?.scope === 'device' ? 'device' : 'global'
-  const deviceId = String(body?.deviceId ?? '').trim()
+  // scope 必须是 global / device；拼错会 400，不再静默落到全局（见 utils/config-scope.ts）
+  const { scope, deviceId } = parseConfigScope(body?.scope, body)
   const rawItems = body?.items
 
-  if (scope === 'device' && !deviceId) {
-    throw fail(400, '按设备下发需要提供 deviceId')
-  }
   if (!rawItems || typeof rawItems !== 'object' || Array.isArray(rawItems)) {
     throw fail(400, 'items 需为 { key: value } 对象')
   }
