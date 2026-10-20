@@ -276,7 +276,7 @@ async function publishUpgrade() {
       <el-button link @click="clearSelection">清空选择</el-button>
     </div>
 
-    <div class="card">
+    <el-card shadow="never">
       <el-table
         v-if="all.length"
         ref="tableRef"
@@ -339,7 +339,7 @@ async function publishUpgrade() {
         layout="total, prev, pager, next"
         style="margin-top: 14px; justify-content: flex-end"
       />
-    </div>
+    </el-card>
   </div>
 </template>
 

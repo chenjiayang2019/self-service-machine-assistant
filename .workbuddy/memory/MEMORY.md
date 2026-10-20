@@ -5,6 +5,10 @@
 - **关闭 SSR**（`nuxt.config ssr:false`）：内网运维台无 SEO 需求；SSR 曾两次整站 500，关后产物 6.28→1.92 MB。**别再开 SSR**。
 - **不做触摸屏适配**（用户明确）：后台是鼠标运维台，`size="small"` 即最终形态。
 - 验证铁律：每页改完必须 puppeteer 登录实测（curl 只见 302）；重建后等 3000 就绪再发请求。
+  **测 SPA 行为必须站内点击导航**，`page.goto()` 等于刷新整页，keepalive 之类的「保留状态」断言会假阴性。
+  页面 `definePageMeta({ keepalive: true })` 是生效的：Nuxt 的 `page.js` 会把 `route.meta.keepalive` 透传给 `<NuxtPage>`。
+- `nuxt build` 走 esbuild **只转译不做类型检查**，类型错误会静默累积（曾有 7 处）；
+  `verify.sh` 已挂 `tsc --noEmit` 关卡（~6s），别绕过。
 - 大表单拆二级页（列表只读 + 表单独立）：`/upgrade/publish`、`/nginx/publish`、`/nginx/config`、`/system/publish`。
 - **操作反馈唯一出口** `composables/useToast.ts`（ElMessage）：全站 100+ 处 `notify()` 走它，
   **别改回「每页渲染 toast 组件」**——迁移时删了各页 `<AppToast>` 却留着 notify，12 个页面提示全静默丢了。
