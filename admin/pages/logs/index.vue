@@ -37,6 +37,13 @@ const activeFiles = computed<any[]>(() => {
 
 const canPreview = (f: any) => (f?.size ?? 0) <= PREVIEW_MAX_BYTES
 
+/** 设备没填别名时下拉文案就是一长串 deviceId，选中后 320px 必然截断，用原生 title 兜住全文 */
+const deviceLabel = (d: any) => `${d.deviceName || d.deviceId}${d.online === false ? '（离线）' : ''}`
+const selectedLabel = computed(() => {
+  const d = devices.value.find((x: any) => x.deviceId === deviceId.value)
+  return d ? deviceLabel(d) : ''
+})
+
 function fmtSize(n: number) {
   if (!n && n !== 0) return '-'
   if (n < 1024) return `${n} B`
@@ -165,13 +172,14 @@ async function fetchFile(f: any, download: boolean) {
           filterable
           placeholder="选择目标设备"
           style="width: 320px;"
+          :title="selectedLabel"
           @change="invFiles = []; activeType = ''"
         >
           <el-option
             v-for="d in devices"
             :key="d.deviceId"
             :value="d.deviceId"
-            :label="`${d.deviceName || d.deviceId}${d.online === false ? '（离线）' : ''}`"
+            :label="deviceLabel(d)"
           />
         </el-select>
         <el-button type="primary" :loading="invBusy" :disabled="!deviceId" @click="fetchInventory">

@@ -99,10 +99,14 @@ a { color: inherit; text-decoration: none; }
 
 /* ---------- 列表工具条 ---------- */
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-.toolbar input, .toolbar select {
-  padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
-  font-size: 13px; font-family: inherit; background: #fff; color: var(--text); min-width: 150px;
-}
+/*
+ * 注意：这里**不要**再写 `.toolbar input` / `.toolbar select`。
+ * EP 的 el-select 内部就是一个真实 <input class="el-select__input">，而 .toolbar input
+ * 的优先级(0,1,1)高于 .el-select__input(0,1,0)，会把它的 background 变成不透明白底；
+ * 而选中文案所在的 .el-select__placeholder 是 z-index:-1（垫在 input 下面），于是
+ * 选中设备后输入框里一片空白——2026-10-20 实测确认的「选中后无法显示」根因。
+ * 页面已全部 EP 化，工具条里没有原生 input/select 了，旧样式已删除。
+ */
 .toolbar .spacer { flex: 1; }
 
 @media (max-width: 900px) {

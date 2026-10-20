@@ -145,6 +145,19 @@ else
   fail "useToast 不再是全局出口（ElMessage）——各页 notify() 会失去可见反馈"
 fi
 
+#   3) 禁止用「布局类 + 原生标签」选择器给 EP 组件内部控件上样式。
+#      .toolbar input（0,1,1）优先级高于 .el-select__input（0,1,0），会把 el-select 内部
+#      input 背景刷成不透明白底；而选中文案 .el-select__placeholder 是 z-index:-1 垫在它
+#      下面 ⇒ 选完设备输入框空空如也（2026-10-20 运行日志页实测）。同理 el-input__inner
+#      会被套上一层多余边框。要给 EP 控件调样式，请用 .el-* 类名或 :deep()。
+LEGACY_CTRL=$(grep -rnE "\.(toolbar|container|card|sidebar|topbar)[[:space:]]+(input|select|textarea)[[:space:]]*[,{]" admin/assets/css/*.css 2>/dev/null)
+if [ -n "$LEGACY_CTRL" ]; then
+  fail "样式表用原生标签选择器命中了 EP 组件内部控件（会盖掉 el-select/el-input 的背景与尺寸）："
+  echo "$LEGACY_CTRL" | sed 's/^/           /'
+else
+  pass "样式表未用原生标签选择器污染 EP 控件"
+fi
+
 if [ "$FAST" -eq 1 ]; then
   echo "[4/6] 终端构建：--fast 模式跳过"
   echo "[5/6] 单元测试：--fast 模式跳过"
