@@ -22,6 +22,7 @@
   「表头列宽之和 vs `.el-table` 宽度」（1440 视口容器 = 1134）。长 ID 用单行省略 + `show-overflow-tooltip`。
 - 顶栏标题只有 `layouts/default.vue` 的 `TITLE_RULES` 一张表（前缀→标题）；加页面时**只改这里**，
   别再写第二处 `startsWith` 兜底（`/groups` 就这样被漏成「概览」）。根路径必须特判 `path === '/'`。
+  页签恢复也走同一张表（`titleFor()`），**不要信 sessionStorage 里存的 title**。
 - 迁移踩坑：① 命令行文本命令改中文源文件会变乱码/截断，一律用 Edit/Write 工具；② Edit 替换"模板+样式"时 old_string 必须闭合到 `</style>`。
 - **别用「布局类 + 原生标签」选择器给控件上样式**（`.toolbar input`、`.card select`…）。
   `.toolbar input`(0,1,1) 会盖掉 `.el-select__input`(0,1,0)，把 el-select 内部 input 刷成不透明白底，
