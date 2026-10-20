@@ -27,6 +27,9 @@
   `.toolbar input`(0,1,1) 会盖掉 `.el-select__input`(0,1,0)，把 el-select 内部 input 刷成不透明白底，
   而选中文案 `.el-select__placeholder` 是 `z-index:-1` 垫在它下面 ⇒ **选完设备输入框一片空白**
   （2026-10-20 /logs 实测）。verify.sh 已有第三条棘轮拦住这类写法；调 EP 请用 `.el-*` 或 `:deep()`。
+- **EP 输入类控件的边框是 inset box-shadow，不是 border**：`el-input__wrapper` / `el-select__wrapper`
+  靠 `0 0 0 1px var(--el-border-color) inset` 画框。主题里写 `box-shadow: none` 会连边框一起抹掉
+  （白底无框糊在白卡片上）。扁平化只给 `.el-button`，输入类交回 EP 自绘（hover/focus 态同一套）。
 - 重建 `.output` 后**必须重启 node 服务**，否则旧 HTML 指向已删除的 chunk，全站 404：
   沙箱下用 `CODEBUDDY_SAFE_DELETE_ENABLED=0 node node_modules/nuxt/bin/nuxt.mjs build`（只放开构建缓存清理）；
   重启用 `Register-ScheduledTask SSM-Admin-Console` + `Start-ScheduledTask`（`Start-Process` 会被回收）。
