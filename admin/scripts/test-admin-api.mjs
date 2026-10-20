@@ -1,0 +1,168 @@
+// 控制中心接口契约冒烟（零依赖，只用 Node 内置 fetch）
+//
+// 为什么需要它：有两类 bug 不会让接口报错、也不会让页面报错，只能靠肉眼发现——
+//   1. 接口少返回字段：/api/admin/system/status 与 /api/admin/nginx/status 曾经只返回主分组
+//      `group`、不返回 `groups`，而页面按 `groups` 渲染标签 ⇒ 分组列永远显示「-」；
+//   2. 状态值拼错：任务状态是 active|success|cancelled（双 l），筛选项写成 canceled 会永远筛空。
+//
+// 用法：
+//   node admin/scripts/test-admin-api.mjs            # 默认连 http://localhost:3000
+//   ADMIN_BASE=http://host:3000 ADMIN_TOKEN=xxx node admin/scripts/test-admin-api.mjs
+//
+// 服务没起时直接以退出码 2 退出（让调用方区分「没环境」与「真失败」）。
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const BASE = (process.env.ADMIN_BASE ?? 'http://localhost:3000').replace(/\/+$/, '')
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+
+function readToken() {
+  if (process.env.ADMIN_TOKEN) return process.env.ADMIN_TOKEN
+  const p = path.join(HERE, '..', 'data', 'admin-token')
+  if (fs.existsSync(p)) return fs.readFileSync(p, 'utf8').trim()
+  return ''
+}
+
+const TOKEN = readToken()
+let pass = 0
+let fail = 0
+const problems = []
+
+function check(name, fn) {
+  try {
+    const r = fn()
+    if (r === true || r === undefined) { pass++; return }
+    fail++; problems.push(`${name}：${r}`)
+  } catch (e) {
+    fail++; problems.push(`${name}：抛异常 ${e?.message ?? e}`)
+  }
+}
+
+async function checkAsync(name, fn) {
+  let r
+  try {
+    r = await fn()
+  } catch (e) {
+    fail++; problems.push(`${name}：抛异常 ${e?.message ?? e}`); return
+  }
+  if (r === true || r === undefined) { pass++; return }
+  fail++; problems.push(`${name}：${r}`)
+}
+
+async function get(url, withToken = true) {
+  const res = await fetch(BASE + url, {
+    headers: withToken && TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}
+  })
+  const text = await res.text()
+  let json = null
+  try { json = JSON.parse(text) } catch { /* 非 JSON 交给调用方判断 */ }
+  return { status: res.status, json, text }
+}
+
+const TASK_STATUS = new Set(['active', 'success', 'cancelled'])
+
+/** 设备视图必须同时有 group（主分组，兼容旧字段）与 groups（完整归属），否则页面按 groups 渲染会显示空 */
+function checkDeviceShape(where, d) {
+  if (typeof d?.deviceId !== 'string' || !d.deviceId) return `${where}: deviceId 缺失`
+  if (!Array.isArray(d.groups)) return `${where}: 缺 groups 数组（页面分组列会恒显示 -）`
+  if (d.groups.some(g => typeof g !== 'string')) return `${where}: groups 含非字符串项`
+  if (typeof d.group !== 'string') return `${where}: 缺 group 字段`
+  return true
+}
+
+function checkTasks(where, list) {
+  if (!Array.isArray(list)) return `${where}: 不是数组`
+  for (const t of list) {
+    if (typeof t?.id !== 'string') return `${where}: 任务缺 id`
+    if (!TASK_STATUS.has(t.status)) return `${where}: 任务 ${t.id} 状态值非法 → ${JSON.stringify(t.status)}`
+    if (!t.scope || typeof t.scope.type !== 'string') return `${where}: 任务 ${t.id} 缺 scope.type`
+  }
+  return true
+}
+
+// ---------- 0. 服务可达 ----------
+let probe
+try {
+  probe = await fetch(BASE + '/login')
+} catch {
+  console.error(`连不上 ${BASE}，跳过接口契约冒烟（这不是失败，是没环境）`)
+  process.exit(2)
+}
+if (probe.status !== 200) {
+  console.error(`${BASE}/login 返回 ${probe.status}，服务未就绪，跳过`)
+  process.exit(2)
+}
+if (!TOKEN) {
+  console.error('没有 admin token（admin/data/admin-token 不存在且未设 ADMIN_TOKEN），跳过')
+  process.exit(2)
+}
+
+// ---------- 1. 鉴权 ----------
+await checkAsync('未带 token 的管理接口应 401', async () => {
+  const r = await get('/api/admin/devices', false)
+  return r.status === 401 ? true : `期望 401，实际 ${r.status}`
+})
+
+// ---------- 2. 设备列表 ----------
+const dev = await get('/api/admin/devices')
+check('GET /api/admin/devices 结构', () => {
+  if (dev.status !== 200) return `HTTP ${dev.status}`
+  const list = dev.json?.data?.devices
+  if (!Array.isArray(list)) return 'data.devices 不是数组'
+  if (typeof dev.json?.data?.total !== 'number') return 'data.total 不是数字'
+  for (const d of list) {
+    const r = checkDeviceShape('devices', d)
+    if (r !== true) return r
+  }
+  return true
+})
+
+// ---------- 3. 两个状态接口必须带 groups ----------
+for (const url of ['/api/admin/system/status', '/api/admin/nginx/status']) {
+  const r = await get(url)
+  check(`GET ${url} 带 groups`, () => {
+    if (r.status !== 200) return `HTTP ${r.status}`
+    const list = r.json?.data?.devices
+    if (!Array.isArray(list)) return 'data.devices 不是数组'
+    for (const d of list) {
+      const bad = checkDeviceShape(url, d)
+      if (bad !== true) return bad
+    }
+    return true
+  })
+}
+
+// ---------- 4. 分组列表 ----------
+const grp = await get('/api/admin/groups')
+check('GET /api/admin/groups 结构', () => {
+  if (grp.status !== 200) return `HTTP ${grp.status}`
+  if (!Array.isArray(grp.json?.data?.groups)) return 'data.groups 不是数组'
+  for (const g of grp.json.data.groups) {
+    if (typeof g?.name !== 'string') return '分组缺 name'
+    if (typeof g?.deviceCount !== 'number') return `分组 ${g.name} 缺 deviceCount（页面会显示「undefined 台」）`
+  }
+  return true
+})
+
+// ---------- 5. 三类任务的状态值必须在枚举内 ----------
+for (const [name, url] of [
+  ['升级', '/api/admin/upgrade/tasks'],
+  ['前端', '/api/admin/nginx/tasks'],
+  ['系统', '/api/admin/system/tasks']
+]) {
+  const r = await get(url)
+  check(`GET ${url}（${name}任务）`, () => {
+    if (r.status !== 200) return `HTTP ${r.status}`
+    return checkTasks(url, r.json?.data?.tasks)
+  })
+}
+
+// ---------- 汇总 ----------
+console.log(`  结果: ${pass} 通过, ${fail} 失败`)
+if (fail) {
+  for (const p of problems) console.log(`    - ${p}`)
+  process.exit(1)
+}
+process.exit(0)

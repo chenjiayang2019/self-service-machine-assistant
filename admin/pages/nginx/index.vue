@@ -192,8 +192,8 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
         </div>
       </template>
 
-      <el-table :data="pagedTasks" size="small" stripe empty-text="暂无前端任务">
-        <el-table-column label="任务" min-width="220">
+      <el-table :data="pagedTasks" size="small" stripe scrollbar-always-on empty-text="暂无前端任务">
+        <el-table-column label="任务" min-width="190">
           <template #default="{ row }">
             <div class="mono">{{ row.id }}</div>
             <div class="muted mono" style="font-size: 11px;">
@@ -211,21 +211,21 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
             <span class="mono">{{ row.type === 'web' ? 'v' + row.version : (row.action ?? row.version) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="范围" min-width="130">
+        <el-table-column label="范围" min-width="110">
           <template #default="{ row }">
             <span class="muted">
               {{ row.scope.type === 'all' ? '全部终端' : row.scope.type === 'deviceIds' ? `指定 ${row.scope.deviceIds?.length ?? 0} 台` : `分组(${row.scope.groups?.join('/') ?? ''})` }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="触达" width="90">
+        <el-table-column label="触达" width="80">
           <template #default="{ row }">
-            <el-link type="primary" :underline="false" @click="openTaskDetail(row, 'reached')">
+            <el-link type="primary" underline="never" @click="openTaskDetail(row, 'reached')">
               {{ row.stats.reachedDevices }}<span v-if="row.stats.targetDevices" class="muted" style="font-size: 11px;">/{{ row.stats.targetDevices }}</span>
             </el-link>
           </template>
         </el-table-column>
-        <el-table-column label="未回执" width="90">
+        <el-table-column label="未回执" width="80">
           <template #default="{ row }">
             <el-tooltip v-if="row.stats.unreachedDevices > 0" :content="`应达 ${row.stats.targetDevices} 台，其中 ${row.stats.unreachedDevices} 台完全没有回执（可能没拉到，或上报丢失）`">
               <el-tag size="small" type="warning" effect="plain">{{ row.stats.unreachedDevices }}</el-tag>
@@ -235,15 +235,15 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
         </el-table-column>
         <el-table-column label="成功" width="80">
           <template #default="{ row }">
-            <el-link type="success" :underline="false" @click="openTaskDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
+            <el-link type="success" underline="never" @click="openTaskDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
           </template>
         </el-table-column>
         <el-table-column label="失败" width="80">
           <template #default="{ row }">
-            <el-link type="danger" :underline="false" @click="openTaskDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
+            <el-link type="danger" underline="never" @click="openTaskDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="150">
+        <el-table-column label="状态" width="130">
           <template #default="{ row }">
             <el-tag size="small" effect="plain" :type="row.status === 'active' ? 'primary' : row.status === 'success' ? 'success' : 'info'">
               {{ row.status === 'active' ? '进行中' : row.status === 'success' ? '已完成' : '已取消' }}
@@ -261,7 +261,7 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
             </el-popconfirm>
           </template>
         </el-table-column>
-        <el-table-column label="时间" width="170">
+        <el-table-column label="时间" width="150">
           <template #default="{ row }"><span class="muted">{{ fmtTime(row.createdAt) }}</span></template>
         </el-table-column>
       </el-table>

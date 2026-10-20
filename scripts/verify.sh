@@ -204,6 +204,22 @@ else
     warn "未安装 typescript（admin/node_modules/.bin/tsc），跳过类型检查"
   fi
 
+  # 控制中心接口契约：需要 admin 已在 :3000 运行。
+  # 拦的是「接口 200、页面不报错、但字段缺失或枚举写错」这类静默 bug ——
+  # 例：/system/status 少返回 groups，页面分组列恒显示「-」；任务状态写成 canceled 永远筛空。
+  # 服务没起时脚本以退出码 2 退出，这里只 WARN 跳过，不当作失败。
+  if command -v node >/dev/null 2>&1; then
+    OUT=$(node admin/scripts/test-admin-api.mjs 2>&1); API_CODE=$?
+    case $API_CODE in
+      0) pass "控制中心接口契约：$(echo "$OUT" | grep -E '结果:' | tail -1 | sed 's/^ *//')" ;;
+      2) warn "控制中心未在 :3000 运行，跳过接口契约冒烟（可用 ADMIN_BASE 指定地址）" ;;
+      *) fail "控制中心接口契约不满足（接口正常但字段/枚举被改坏了）："
+         echo "$OUT" | tail -10 | sed 's/^/           /' ;;
+    esac
+  else
+    warn "未找到 node，跳过接口契约冒烟"
+  fi
+
   # ------------------------------------------------------------- 6. 控制中心
   echo ""
   echo "[6/6] 控制中心构建（nuxt build）"

@@ -111,10 +111,10 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
         </div>
       </template>
       <el-table :data="devices" size="small" stripe empty-text="暂无终端上报系统管理状态">
-        <el-table-column label="设备" min-width="220">
+        <el-table-column label="设备" min-width="200" show-overflow-tooltip>
           <template #default="{ row }"><span class="mono">{{ row.deviceId }}</span></template>
         </el-table-column>
-        <el-table-column label="分组" min-width="140">
+        <el-table-column label="分组" min-width="120">
           <template #default="{ row }">
             <el-tag v-for="g in (row.groups ?? [])" :key="g" size="small" effect="plain" style="margin-right: 4px;">{{ g }}</el-tag>
             <span v-if="!(row.groups ?? []).length" class="muted">-</span>
@@ -130,10 +130,10 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
         <el-table-column label="阶段" width="110">
           <template #default="{ row }"><span class="mono muted">{{ row.sysmgr?.phase ?? '-' }}</span></template>
         </el-table-column>
-        <el-table-column label="消息" min-width="180" show-overflow-tooltip>
+        <el-table-column label="消息" min-width="160" show-overflow-tooltip>
           <template #default="{ row }"><span class="muted">{{ row.sysmgr?.message || '-' }}</span></template>
         </el-table-column>
-        <el-table-column label="空闲" width="140">
+        <el-table-column label="空闲" width="120">
           <template #default="{ row }">
             <span class="muted">{{ row.sysmgr ? (row.sysmgr.isIdle ? `空闲 ${row.sysmgr.idleMinutesElapsed ?? 0} 分钟` : '使用中') : '-' }}</span>
           </template>
@@ -141,7 +141,7 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
         <el-table-column label="最近操作" width="120">
           <template #default="{ row }"><span class="muted">{{ actionText(row.sysmgr?.lastAction) }}</span></template>
         </el-table-column>
-        <el-table-column label="最近上报" width="180">
+        <el-table-column label="最近上报" width="150">
           <template #default="{ row }"><span class="muted">{{ fmtTime(row.lastSeen) }}</span></template>
         </el-table-column>
       </el-table>
@@ -179,8 +179,8 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
         </div>
       </template>
 
-      <el-table :data="pagedTasks" size="small" stripe empty-text="暂无系统管理任务">
-        <el-table-column label="任务" min-width="200">
+      <el-table :data="pagedTasks" size="small" stripe scrollbar-always-on empty-text="暂无系统管理任务">
+        <el-table-column label="任务" min-width="170">
           <template #default="{ row }"><span class="mono">{{ row.id }}</span></template>
         </el-table-column>
         <el-table-column label="类型" width="100">
@@ -188,24 +188,24 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
             <el-tag size="small" effect="plain">{{ taskTypeText[row.type] ?? row.type }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="动作" width="130">
+        <el-table-column label="动作" width="110">
           <template #default="{ row }"><span class="mono">{{ actionText(row.action) }}</span></template>
         </el-table-column>
-        <el-table-column label="范围" min-width="130">
+        <el-table-column label="范围" min-width="110">
           <template #default="{ row }">
             <span class="muted">
               {{ row.scope.type === 'all' ? '全部终端' : row.scope.type === 'deviceIds' ? `指定 ${row.scope.deviceIds?.length ?? 0} 台` : `分组(${row.scope.groups?.join('/') ?? ''})` }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="触达" width="90">
+        <el-table-column label="触达" width="80">
           <template #default="{ row }">
-            <el-link type="primary" :underline="false" @click="openTaskDetail(row, 'reached')">
+            <el-link type="primary" underline="never" @click="openTaskDetail(row, 'reached')">
               {{ row.stats.reachedDevices }}<span v-if="row.stats.targetDevices" class="muted" style="font-size: 11px;">/{{ row.stats.targetDevices }}</span>
             </el-link>
           </template>
         </el-table-column>
-        <el-table-column label="未回执" width="90">
+        <el-table-column label="未回执" width="80">
           <template #default="{ row }">
             <el-tooltip v-if="row.stats.unreachedDevices > 0" :content="`应达 ${row.stats.targetDevices} 台，其中 ${row.stats.unreachedDevices} 台完全没有回执（可能没拉到，或上报丢失）`">
               <el-tag size="small" type="warning" effect="plain">{{ row.stats.unreachedDevices }}</el-tag>
@@ -215,15 +215,15 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
         </el-table-column>
         <el-table-column label="成功" width="80">
           <template #default="{ row }">
-            <el-link type="success" :underline="false" @click="openTaskDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
+            <el-link type="success" underline="never" @click="openTaskDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
           </template>
         </el-table-column>
         <el-table-column label="失败" width="80">
           <template #default="{ row }">
-            <el-link type="danger" :underline="false" @click="openTaskDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
+            <el-link type="danger" underline="never" @click="openTaskDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="150">
+        <el-table-column label="状态" width="130">
           <template #default="{ row }">
             <el-tag size="small" effect="plain" :type="row.status === 'active' ? 'primary' : row.status === 'success' ? 'success' : 'info'">
               {{ row.status === 'active' ? '进行中' : row.status === 'success' ? '已完成' : '已取消' }}
@@ -241,7 +241,7 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
             </el-popconfirm>
           </template>
         </el-table-column>
-        <el-table-column label="时间" width="170">
+        <el-table-column label="时间" width="150">
           <template #default="{ row }"><span class="muted">{{ fmtTime(row.createdAt) }}</span></template>
         </el-table-column>
       </el-table>

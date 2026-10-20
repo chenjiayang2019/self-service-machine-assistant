@@ -27,7 +27,11 @@ export interface DeviceView {
   /** 终端显示名称，未设置时为空串（页面回落显示设备 ID） */
   deviceName: string
   appVersion: string
+  /** 主分组（兼容旧字段；= groups[0]，可能为空串） */
   group: string
+  /** 完整分组归属（device_group_members ∪ devices.group_name）。页面渲染分组标签一律用这个 */
+  groups: string[]
+  deletedAt: string | null
   firstSeen: string
   lastSeen: string
   online: boolean

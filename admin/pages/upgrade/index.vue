@@ -98,50 +98,50 @@ async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
         </div>
       </template>
 
-      <el-table :data="pagedTasks" size="small" stripe empty-text="暂无升级任务">
-        <el-table-column label="任务" min-width="230">
+      <el-table :data="pagedTasks" size="small" stripe scrollbar-always-on empty-text="暂无升级任务">
+        <el-table-column label="任务" min-width="200">
           <template #default="{ row }">
             <div class="mono">{{ row.id }}</div>
             <div class="muted mono" style="font-size: 11px;">{{ pkgName(row.packageUrl) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="版本" width="100">
+        <el-table-column label="版本" width="90">
           <template #default="{ row }"><span class="mono">v{{ row.version }}</span></template>
         </el-table-column>
-        <el-table-column label="范围" min-width="130">
+        <el-table-column label="范围" min-width="115">
           <template #default="{ row }">
             <span class="muted">
               {{ row.scope.type === 'all' ? '全部终端' : row.scope.type === 'deviceIds' ? `指定 ${row.scope.deviceIds?.length ?? 0} 台` : `分组(${row.scope.groups?.join('/') ?? ''})` }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="时间窗" min-width="200">
+        <el-table-column label="时间窗" min-width="150">
           <template #default="{ row }">
             <span class="muted">{{ fmtWindow(row.window?.start) }} ~ {{ fmtWindow(row.window?.end) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="强更" width="80">
+        <el-table-column label="强更" width="70">
           <template #default="{ row }">
             <el-tag v-if="row.forceUpgrade" size="small" type="danger" effect="plain">强更</el-tag>
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="触达" width="80">
+        <el-table-column label="触达" width="70">
           <template #default="{ row }">
-            <el-link type="primary" :underline="false" @click="openDetail(row, 'reached')">{{ row.stats.reachedDevices }}</el-link>
+            <el-link type="primary" underline="never" @click="openDetail(row, 'reached')">{{ row.stats.reachedDevices }}</el-link>
           </template>
         </el-table-column>
-        <el-table-column label="成功" width="80">
+        <el-table-column label="成功" width="70">
           <template #default="{ row }">
-            <el-link type="success" :underline="false" @click="openDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
+            <el-link type="success" underline="never" @click="openDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
           </template>
         </el-table-column>
-        <el-table-column label="失败" width="80">
+        <el-table-column label="失败" width="70">
           <template #default="{ row }">
-            <el-link type="danger" :underline="false" @click="openDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
+            <el-link type="danger" underline="never" @click="openDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="160">
+        <el-table-column label="状态" width="130">
           <template #default="{ row }">
             <el-tag size="small" effect="plain" :type="row.status === 'active' ? 'primary' : row.status === 'success' ? 'success' : 'info'">
               {{ row.status === 'active' ? '进行中' : row.status === 'success' ? '已完成' : '已取消' }}
@@ -159,7 +159,7 @@ async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
             </el-popconfirm>
           </template>
         </el-table-column>
-        <el-table-column label="发布时间" width="170">
+        <el-table-column label="发布时间" width="150">
           <template #default="{ row }"><span class="muted">{{ fmtTime(row.createdAt) }}</span></template>
         </el-table-column>
       </el-table>

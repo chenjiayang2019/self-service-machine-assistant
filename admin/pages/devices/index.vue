@@ -286,41 +286,41 @@ async function publishUpgrade() {
         @selection-change="onSelectionChange"
       >
         <el-table-column type="selection" width="44" reserve-selection />
-        <el-table-column label="名称" min-width="170">
+        <el-table-column label="名称" min-width="120" show-overflow-tooltip>
           <template #default="{ row: d }">
             {{ deviceLabel(d) }}
             <el-tag v-if="d.deletedAt" size="small" type="info" style="margin-left: 6px;">已删除</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="设备 ID" min-width="210">
+        <!-- 设备 ID 是 38 位机器码：单行省略 + 悬浮看全文，否则会折成三行把表格撑高 -->
+        <el-table-column label="设备 ID" min-width="200" show-overflow-tooltip>
           <template #default="{ row: d }"><span class="mono">{{ d.deviceId }}</span></template>
         </el-table-column>
-        <el-table-column label="在线" width="90">
+        <el-table-column label="在线" width="80">
           <template #default="{ row: d }">
             <el-tag size="small" effect="plain" :type="d.online ? 'success' : 'info'">
               {{ d.online ? '在线' : '离线' }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="版本" width="90">
+        <el-table-column label="版本" width="80">
           <template #default="{ row: d }"><span class="mono">v{{ d.appVersion || '-' }}</span></template>
         </el-table-column>
-        <el-table-column label="分组" min-width="160">
+        <el-table-column label="分组" min-width="130" show-overflow-tooltip>
           <template #default="{ row: d }">
             <el-tag v-for="g in (d.groups ?? [])" :key="g" size="small" style="margin-right: 4px;">{{ g }}</el-tag>
             <span v-if="!(d.groups ?? []).length" class="muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="首次接入" width="150">
-          <template #default="{ row: d }"><span class="muted">{{ fmtTime(d.firstSeen) }}</span></template>
-        </el-table-column>
-        <el-table-column label="最近上报" width="120">
+        <!-- 「首次接入」已移到设备详情页：列表里 10 列放不下（合计 1304 > 容器 1134，
+             固定右侧的操作列会把尾部两列压住，上报条数整列不可见），而列表更需要看「最近上报」 -->
+        <el-table-column label="最近上报" width="110">
           <template #default="{ row: d }">
             <span class="muted" :title="fmtTime(d.lastSeen)">{{ fmtAgo(d.lastSeen) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="reportCount" label="上报条数" width="100" />
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column prop="reportCount" label="上报条数" width="90" />
+        <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row: d }">
             <NuxtLink :to="`/devices/${d.deviceId}`" style="color: var(--primary); margin-right: 8px;">详情</NuxtLink>
             <el-button v-if="!d.deletedAt" link type="danger" size="small" @click="softDeleteOne(d)">逻辑删除</el-button>
