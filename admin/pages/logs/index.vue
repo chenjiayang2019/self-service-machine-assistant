@@ -151,75 +151,86 @@ async function fetchFile(f: any, download: boolean) {
 
 <template>
   <div>
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-head">
+          <span>日志采集</span>
+          <span class="muted">终端每 20 秒轮询一次任务，下发后请稍候</span>
+        </div>
+      </template>
 
-    <div class="card">
-      <h2>日志采集</h2>
       <div class="toolbar">
-        <label class="muted">目标设备</label>
-        <select v-model="deviceId" style="min-width: 260px" @change="invFiles = []; activeType = ''">
-          <option value="">请选择设备</option>
-          <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">
-            {{ d.deviceName || d.deviceId }}{{ d.online === false ? '（离线）' : '' }}
-          </option>
-        </select>
-        <button class="btn" :disabled="invBusy || !deviceId" @click="fetchInventory">
-          {{ invBusy ? '采集中...' : '获取日志清单' }}
-        </button>
-        <span class="muted">终端每 20 秒轮询一次任务，下发后请稍候</span>
+        <el-select
+          v-model="deviceId"
+          filterable
+          placeholder="选择目标设备"
+          style="width: 320px;"
+          @change="invFiles = []; activeType = ''"
+        >
+          <el-option
+            v-for="d in devices"
+            :key="d.deviceId"
+            :value="d.deviceId"
+            :label="`${d.deviceName || d.deviceId}${d.online === false ? '（离线）' : ''}`"
+          />
+        </el-select>
+        <el-button type="primary" :loading="invBusy" :disabled="!deviceId" @click="fetchInventory">
+          {{ invBusy ? '采集中…' : '获取日志清单' }}
+        </el-button>
       </div>
 
       <template v-if="grouped.length">
-        <!-- 类型 tab：每个日志类型一个页签 -->
-        <div class="subnav" style="margin-top: 14px">
-          <button
+        <el-tabs v-model="activeType" style="margin-top: 6px;">
+          <el-tab-pane
             v-for="g in grouped"
             :key="g.type"
-            class="sub-tab"
-            :class="{ active: (activeType || grouped[0]?.type) === g.type }"
-            @click="activeType = g.type"
+            :name="g.type"
+            :label="`${g.label}（${g.files.length}）`"
           >
-            {{ g.label }}（{{ g.files.length }}）
-          </button>
-        </div>
-
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr><th>文件</th><th style="width: 110px">大小</th><th style="width: 180px">修改时间</th><th style="width: 210px">操作</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="f in activeFiles" :key="f.type + '/' + f.name">
-                <td class="mono">{{ f.name }}</td>
-                <td class="muted">{{ fmtSize(f.size) }}</td>
-                <td class="muted">{{ f.modified }}</td>
-                <td>
-                  <button
-                    class="btn ghost small"
-                    :disabled="fileBusy === f.name || !canPreview(f)"
-                    :title="canPreview(f) ? '' : '超过 10 KB，禁止在线预览'"
-                    @click="fetchFile(f, false)"
-                  >
-                    在线预览
-                  </button>
-                  <button class="btn ghost small" :disabled="fileBusy === f.name" @click="fetchFile(f, true)">下载</button>
-                  <span v-if="!canPreview(f)" class="muted" style="margin-left: 6px; font-size: 12px;">仅可下载</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+            <el-table :data="activeFiles" size="small" stripe>
+              <el-table-column label="文件" min-width="260">
+                <template #default="{ row }"><span class="mono">{{ row.name }}</span></template>
+              </el-table-column>
+              <el-table-column label="大小" width="120">
+                <template #default="{ row }"><span class="muted">{{ fmtSize(row.size) }}</span></template>
+              </el-table-column>
+              <el-table-column label="修改时间" width="190">
+                <template #default="{ row }"><span class="muted">{{ row.modified }}</span></template>
+              </el-table-column>
+              <el-table-column label="操作" width="230">
+                <template #default="{ row }">
+                  <el-button
+                    size="small"
+                    :disabled="fileBusy === row.name || !canPreview(row)"
+                    :title="canPreview(row) ? '' : '超过 10 KB，禁止在线预览'"
+                    @click="fetchFile(row, false)"
+                  >在线预览</el-button>
+                  <el-button size="small" :loading="fileBusy === row.name" @click="fetchFile(row, true)">下载</el-button>
+                  <span v-if="!canPreview(row)" class="muted" style="margin-left: 6px; font-size: 12px;">仅可下载</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-tab-pane>
+        </el-tabs>
       </template>
-      <div v-else class="empty">{{ invBusy ? '正在等待终端上报清单...' : '尚未获取清单（选择设备后点「获取日志清单」）' }}</div>
-    </div>
+      <el-empty
+        v-else
+        :description="invBusy ? '正在等待终端上报清单…' : '尚未获取清单（选择设备后点「获取日志清单」）'"
+        :image-size="80"
+      />
+    </el-card>
 
-    <AppModal :open="preview.open" :title="preview.title" width="1000px" @close="preview.open = false">
-      <div v-if="preview.truncated" class="muted" style="margin-bottom: 8px; color: var(--warn)">
-        文件较大，终端已截断，仅显示尾部内容。
-      </div>
+    <el-dialog v-model="preview.open" :title="preview.title" width="1000px" destroy-on-close>
+      <el-alert
+        v-if="preview.truncated"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="文件较大，终端已截断，仅显示尾部内容。"
+        style="margin-bottom: 8px;"
+      />
       <pre class="log-pre">{{ preview.content || '(空)' }}</pre>
-    </AppModal>
-
-    <AppToast :text="toast.text" :ok="toast.ok" />
+    </el-dialog>
   </div>
 </template>
 
@@ -236,4 +247,10 @@ async function fetchFile(f: any, download: boolean) {
   white-space: pre-wrap;
   word-break: break-all;
 }
+</style>
+
+<style scoped>
+.card-head { display: flex; align-items: center; gap: 10px; }
+.card-head .muted { font-size: 12.5px; }
+.toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 </style>
