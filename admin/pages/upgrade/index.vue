@@ -162,100 +162,139 @@ async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
 
 <template>
   <div>
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-head">
+          <span>任务看板</span>
+          <span class="muted">共 {{ filteredTasks.length }} 个任务</span>
+          <span style="flex: 1"></span>
+          <el-select v-model="taskFilter" size="small" style="width: 130px;">
+            <el-option value="all" label="全部状态" />
+            <el-option value="active" label="进行中" />
+            <el-option value="canceled" label="已取消" />
+          </el-select>
+          <el-button type="primary" size="small" @click="navigateTo('/upgrade/publish')">+ 发布升级</el-button>
+          <el-button size="small" @click="refreshTasks()">刷新</el-button>
+        </div>
+      </template>
 
+      <el-table :data="pagedTasks" size="small" stripe empty-text="暂无升级任务">
+        <el-table-column label="任务" min-width="230">
+          <template #default="{ row }">
+            <div class="mono">{{ row.id }}</div>
+            <div class="muted mono" style="font-size: 11px;">{{ pkgName(row.packageUrl) }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="版本" width="100">
+          <template #default="{ row }"><span class="mono">v{{ row.version }}</span></template>
+        </el-table-column>
+        <el-table-column label="范围" min-width="130">
+          <template #default="{ row }">
+            <span class="muted">
+              {{ row.scope.type === 'all' ? '全部终端' : row.scope.type === 'deviceIds' ? `指定 ${row.scope.deviceIds?.length ?? 0} 台` : `分组(${row.scope.groups?.join('/') ?? ''})` }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="时间窗" min-width="200">
+          <template #default="{ row }">
+            <span class="muted">{{ fmtWindow(row.window?.start) }} ~ {{ fmtWindow(row.window?.end) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="强更" width="80">
+          <template #default="{ row }">
+            <el-tag v-if="row.forceUpgrade" size="small" type="danger" effect="plain">强更</el-tag>
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="触达" width="80">
+          <template #default="{ row }">
+            <el-link type="primary" :underline="false" @click="openDetail(row, 'reached')">{{ row.stats.reachedDevices }}</el-link>
+          </template>
+        </el-table-column>
+        <el-table-column label="成功" width="80">
+          <template #default="{ row }">
+            <el-link type="success" :underline="false" @click="openDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
+          </template>
+        </el-table-column>
+        <el-table-column label="失败" width="80">
+          <template #default="{ row }">
+            <el-link type="danger" :underline="false" @click="openDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="160">
+          <template #default="{ row }">
+            <el-tag size="small" effect="plain" :type="row.status === 'active' ? 'primary' : row.status === 'success' ? 'success' : 'info'">
+              {{ row.status === 'active' ? '进行中' : row.status === 'success' ? '已完成' : '已取消' }}
+            </el-tag>
+            <el-popconfirm
+              v-if="row.status === 'active'"
+              :title="`取消升级任务 ${row.version}？取消后终端不会再拉取。`"
+              confirm-button-text="取消任务"
+              cancel-button-text="返回"
+              @confirm="cancelTask(row)"
+            >
+              <template #reference>
+                <el-button link type="danger" size="small" style="margin-left: 6px;">取消</el-button>
+              </template>
+            </el-popconfirm>
+          </template>
+        </el-table-column>
+        <el-table-column label="发布时间" width="170">
+          <template #default="{ row }"><span class="muted">{{ fmtTime(row.createdAt) }}</span></template>
+        </el-table-column>
+      </el-table>
 
-    <div class="card">
-      <h2>任务看板</h2>
-      <div class="toolbar">
-        <select v-model="taskFilter">
-          <option value="all">全部状态</option>
-          <option value="active">进行中</option>
-          <option value="canceled">已取消</option>
-        </select>
-        <span class="muted">共 {{ filteredTasks.length }} 个任务</span>
-        <span class="spacer" />
-        <button class="btn" @click="navigateTo('/upgrade/publish')">+ 发布升级（新页）</button>
-      <button class="btn ghost" @click="refreshTasks()">刷新</button>
+      <div class="pager">
+        <el-pagination
+          v-model:current-page="taskPage"
+          :page-size="TASK_PAGE_SIZE"
+          :total="filteredTasks.length"
+          layout="total, prev, pager, next"
+          background
+          hide-on-single-page
+        />
       </div>
-      <div v-if="pagedTasks.length" class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>任务</th><th>版本</th><th>范围</th><th>时间窗</th><th>强更</th>
-              <th>触达</th><th>成功</th><th>失败</th><th>状态</th><th>发布时间</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="t in pagedTasks" :key="t.id">
-              <td>
-                <div class="mono">{{ t.id }}</div>
-                <div class="muted mono" style="max-width: 220px; overflow: hidden; text-overflow: ellipsis">{{ pkgName(t.packageUrl) }}</div>
-              </td>
-              <td class="mono">v{{ t.version }}</td>
-              <td class="muted">
-                {{ t.scope.type === 'all' ? '全部终端' : t.scope.type === 'deviceIds' ? `指定 ${t.scope.deviceIds?.length ?? 0} 台` : `分组(${t.scope.groups?.join('/') ?? ''})` }}
-              </td>
-              <td class="muted">{{ fmtWindow(t.window?.start) }} ~ {{ fmtWindow(t.window?.end) }}</td>
-              <td><span v-if="t.forceUpgrade" class="badge err">强更</span><span v-else class="muted">-</span></td>
-              <td><button class="link-num" @click="openDetail(t, 'reached')">{{ t.stats.reachedDevices }}</button></td>
-              <td><button class="link-num" style="color: var(--ok)" @click="openDetail(t, 'success')">{{ t.stats.successDevices }}</button></td>
-              <td><button class="link-num" style="color: var(--err)" @click="openDetail(t, 'failed')">{{ t.stats.failedDevices }}</button></td>
-              <td>
-                <span class="badge" :class="t.status === 'active' ? 'info' : t.status === 'success' ? 'ok' : 'off'">{{ t.status === 'active' ? '进行中' : t.status === 'success' ? '已完成' : '已取消' }}</span>
-                <button v-if="t.status === 'active'" class="btn ghost small" style="margin-left: 6px" @click="cancelTask(t)">取消</button>
-              </td>
-              <td class="muted">{{ fmtTime(t.createdAt) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div v-else class="empty">暂无升级任务</div>
-      <AppPagination
-        v-if="filteredTasks.length"
-        :page="taskPage"
-        :total-pages="taskTotalPages"
-        :total="filteredTasks.length"
-        @change="(p: number) => (taskPage = p)"
-      />
-    </div>
+    </el-card>
 
-    <AppToast :text="toast.text" :ok="toast.ok" />
+    <el-dialog v-model="detailOpen" :title="detailTitle" width="880px">
+      <el-radio-group v-model="detailFilter" style="margin-bottom: 10px;">
+        <el-radio-button value="reached">全部（{{ detailDevices.length }}）</el-radio-button>
+        <el-radio-button value="success">成功（{{ detailDevices.filter(d => d.category === 'success').length }}）</el-radio-button>
+        <el-radio-button value="failed">失败（{{ detailDevices.filter(d => d.category === 'failed').length }}）</el-radio-button>
+      </el-radio-group>
 
-    <AppModal :open="detailOpen" :title="detailTitle" width="880px" @close="detailOpen = false">
-      <div class="toolbar">
-        <button class="btn ghost" :disabled="detailFilter === 'reached'" @click="detailFilter = 'reached'">
-          全部（{{ detailDevices.length }}）
-        </button>
-        <button class="btn ghost" :disabled="detailFilter === 'success'" @click="detailFilter = 'success'">
-          成功（{{ detailDevices.filter(d => d.category === 'success').length }}）
-        </button>
-        <button class="btn ghost" :disabled="detailFilter === 'failed'" @click="detailFilter = 'failed'">
-          失败（{{ detailDevices.filter(d => d.category === 'failed').length }}）
-        </button>
-      </div>
-      <div v-if="detailLoading" class="empty">加载中...</div>
-      <div v-else-if="detailFiltered.length" class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr><th>设备</th><th>名称</th><th>阶段</th><th>结果</th><th>消息</th><th>时间</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="d in detailFiltered" :key="d.deviceId">
-              <td class="mono">{{ d.deviceId }}</td>
-              <td>{{ d.deviceName || '-' }}</td>
-              <td class="muted">{{ stageText(d.stage) }}</td>
-              <td>
-                <span class="badge" :class="d.category === 'success' ? 'ok' : d.category === 'failed' ? 'err' : 'warn'">
-                  {{ resultText(d.result) }}
-                </span>
-              </td>
-              <td class="muted" style="max-width: 260px; overflow: hidden; text-overflow: ellipsis">{{ d.message || '-' }}</td>
-              <td class="muted">{{ fmtTime(d.ts) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div v-else class="empty">该分类下暂无设备</div>
-    </AppModal>
+      <el-table :data="detailFiltered" size="small" stripe v-loading="detailLoading" empty-text="该分类下暂无设备" max-height="440">
+        <el-table-column label="设备" min-width="220">
+          <template #default="{ row }"><span class="mono">{{ row.deviceId }}</span></template>
+        </el-table-column>
+        <el-table-column label="名称" min-width="120">
+          <template #default="{ row }">{{ row.deviceName || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="阶段" width="100">
+          <template #default="{ row }"><span class="muted">{{ stageText(row.stage) }}</span></template>
+        </el-table-column>
+        <el-table-column label="结果" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" effect="plain" :type="row.category === 'success' ? 'success' : row.category === 'failed' ? 'danger' : 'warning'">
+              {{ resultText(row.result) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="消息" min-width="200" show-overflow-tooltip>
+          <template #default="{ row }"><span class="muted">{{ row.message || '-' }}</span></template>
+        </el-table-column>
+        <el-table-column label="时间" width="170">
+          <template #default="{ row }"><span class="muted">{{ fmtTime(row.ts) }}</span></template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.card-head { display: flex; align-items: center; gap: 10px; }
+.card-head .muted { font-size: 12.5px; color: var(--muted, #94a3b8); }
+.pager { display: flex; justify-content: flex-end; margin-top: 12px; }
+.mono { font-family: ui-monospace, monospace; font-size: 12px; }
+.muted { color: var(--muted, #94a3b8); }
+</style>
