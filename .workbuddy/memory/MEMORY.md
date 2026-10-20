@@ -6,6 +6,10 @@
 - **不做触摸屏适配**（用户明确）：后台是鼠标运维台，`size="small"` 即最终形态。
 - 验证铁律：每页改完必须 puppeteer 登录实测（curl 只见 302）；重建后等 3000 就绪再发请求。
 - 大表单拆二级页（列表只读 + 表单独立）：`/upgrade/publish`、`/nginx/publish`、`/nginx/config`、`/system/publish`。
+- **操作反馈唯一出口** `composables/useToast.ts`（ElMessage）：全站 100+ 处 `notify()` 走它，
+  **别改回「每页渲染 toast 组件」**——迁移时删了各页 `<AppToast>` 却留着 notify，12 个页面提示全静默丢了。
+- **禁用原生 window.confirm/prompt/alert**：用 `composables/useConfirm.ts`（ElMessageBox）。verify.sh 有这两条棘轮。
+- 任务状态值是 `active|success|cancelled`（**双 l**，以 store 为准）；页面筛选项写 `canceled` 会永远筛空。
 - 迁移踩坑：① 命令行文本命令改中文源文件会变乱码/截断，一律用 Edit/Write 工具；② Edit 替换"模板+样式"时 old_string 必须闭合到 `</style>`。
 
 ## 任务体系（2026-10-19 定稿）

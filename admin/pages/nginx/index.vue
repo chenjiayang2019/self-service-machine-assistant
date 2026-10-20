@@ -5,7 +5,7 @@ import { fmtTime } from '~/composables/useFormat'
 useHead({ title: '前端管理 - 自助机后台管理系统' })
 
 const { $api } = useNuxtApp()
-const { toast, notify } = useToast()
+const { notify } = useToast()
 const { data: statusData, refresh: refreshStatus } = await useFetch<any>('/api/admin/nginx/status', { default: () => null, $fetch: $api })
 const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/admin/nginx/tasks', { default: () => null, $fetch: $api })
 const devices = computed(() => statusData.value?.data?.devices ?? [])
@@ -16,21 +16,26 @@ function errText(err: any, fallback: string) {
 }
 
 const pkgName = (url?: string) => (url ? url.split('/').pop() : '-')
+/** 前端服务状态 → el-tag 类型（迁移时只取了 text，颜色一律按 enabled 给绿，未运行/未启用都显示绿色，会误导运维） */
 const nginxBadge = (n: any) => {
-  if (!n) return { cls: 'off', text: '未上报' }
-  if (!n.enabled) return { cls: 'off', text: '未启用' }
-  return n.running ? { cls: 'ok', text: '运行中' } : { cls: 'err', text: '未运行' }
+  if (!n) return { type: 'info' as const, text: '未上报' }
+  if (!n.enabled) return { type: 'info' as const, text: '未启用' }
+  return n.running ? { type: 'success' as const, text: '运行中' } : { type: 'danger' as const, text: '未运行' }
 }
 
 
 // ---------- nginx 控制命令 ----------
 const cmdBusy = ref('')
+const { confirm } = useConfirm()
 const cmdLabels: Record<string, string> = { reload: '热加载配置', restart: '重启前端服务', start: '启动前端服务', stop: '停止前端服务' }
 async function runCommand(action: string) {
   // stop/restart 会影响服务可用性，二次确认
-  if ((action === 'stop' || action === 'restart')
-    && !window.confirm(`确定要对全部终端下发「${cmdLabels[action]}」吗？该操作会在终端空闲时执行，可能造成短时服务不可用。`)) {
-    return
+  if (action === 'stop' || action === 'restart') {
+    const ok = await confirm(
+      `确定要对全部终端下发「${cmdLabels[action]}」吗？\n该操作会在终端空闲时执行，可能造成短时服务不可用。`,
+      '下发控制命令'
+    )
+    if (!ok) return
   }
   cmdBusy.value = action
   try {
@@ -139,7 +144,7 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
         </el-table-column>
         <el-table-column label="前端服务" width="120">
           <template #default="{ row }">
-            <el-tag size="small" effect="plain" :type="row.nginx?.enabled ? 'success' : 'info'">
+            <el-tag size="small" effect="plain" :type="nginxBadge(row.nginx).type">
               {{ nginxBadge(row.nginx).text }}
             </el-tag>
           </template>
@@ -177,9 +182,11 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
           <span class="muted">共 {{ filteredTasks.length }} 个任务</span>
           <span style="flex: 1"></span>
           <el-select v-model="taskFilter" size="small" style="width: 130px;">
+            <!-- 状态值以 store 为准：cancelled（双 l）、success，写成 canceled 会筛选为空 -->
             <el-option value="all" label="全部状态" />
             <el-option value="active" label="进行中" />
-            <el-option value="canceled" label="已取消" />
+            <el-option value="success" label="已完成" />
+            <el-option value="cancelled" label="已取消" />
           </el-select>
           <el-button size="small" @click="refreshTasks()">刷新</el-button>
         </div>

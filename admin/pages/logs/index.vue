@@ -3,7 +3,7 @@ definePageMeta({ keepalive: true , help: '从<strong>在线自助机</strong>采
 useHead({ title: '运行日志 - 自助机后台管理系统' })
 
 const { $api } = useNuxtApp()
-const { toast, notify } = useToast()
+const { notify } = useToast()
 
 /** 超过该大小禁止在线预览（只能下载）：避免大文件把浏览器/接口拖垮 */
 const PREVIEW_MAX_BYTES = 10 * 1024
@@ -247,9 +247,6 @@ async function fetchFile(f: any, download: boolean) {
   white-space: pre-wrap;
   word-break: break-all;
 }
-</style>
-
-<style scoped>
 .card-head { display: flex; align-items: center; gap: 10px; }
 .card-head .muted { font-size: 12.5px; }
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

@@ -13,7 +13,7 @@ const { data, refresh } = await useFetch<any>(() => `/api/admin/devices/${device
 
 useHead({ title: '设备详情 - 自助机后台管理系统' })
 
-const { toast, notify } = useToast()
+const { notify } = useToast()
 const errText = (err: any, fallback: string) => err?.data?.message ?? err?.message ?? fallback
 
 // ---------- 分组编辑 ----------
@@ -143,8 +143,6 @@ onMounted(() => loadHistory(1))
 
     <div v-if="data && data.code === 404" class="card empty">设备不存在</div>
     <div v-else-if="!data" class="card empty">加载中…</div>
-
-    <AppToast :text="toast.text" :ok="toast.ok" />
   </div>
 </template>
 

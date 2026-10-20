@@ -5,7 +5,7 @@ import { fmtTime } from '~/composables/useFormat'
 useHead({ title: '系统管理 - 自助机后台管理系统' })
 
 const { $api } = useNuxtApp()
-const { toast, notify } = useToast()
+const { notify } = useToast()
 const { data: statusData, refresh: refreshStatus } = await useFetch<any>('/api/admin/system/status', { default: () => null, $fetch: $api })
 const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/admin/system/tasks', { default: () => null, $fetch: $api })
 const devices = computed(() => statusData.value?.data?.devices ?? [])
@@ -16,13 +16,14 @@ function errText(err: any, fallback: string) {
 }
 
 // ---------- 状态面板：sysmgr 模块 ----------
+/** 系统管理状态 → el-tag 类型（迁移时只取了 text，颜色一律按 enabled 给绿，执行失败/等待空闲也显示绿色） */
 const sysBadge = (s: any) => {
-  if (!s) return { cls: 'off', text: '未上报' }
-  if (!s.enabled) return { cls: 'off', text: '未启用' }
-  if (s.phase === 'failed') return { cls: 'err', text: '执行失败' }
-  if (s.phase === 'executing') return { cls: 'warn', text: '执行中' }
-  if (s.phase === 'waiting') return { cls: 'warn', text: '等待空闲' }
-  return { cls: 'ok', text: '在线' }
+  if (!s) return { type: 'info' as const, text: '未上报' }
+  if (!s.enabled) return { type: 'info' as const, text: '未启用' }
+  if (s.phase === 'failed') return { type: 'danger' as const, text: '执行失败' }
+  if (s.phase === 'executing') return { type: 'warning' as const, text: '执行中' }
+  if (s.phase === 'waiting') return { type: 'warning' as const, text: '等待空闲' }
+  return { type: 'success' as const, text: '在线' }
 }
 
 // ---------- 系统命令下发 ----------
@@ -121,7 +122,7 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
         </el-table-column>
         <el-table-column label="状态" width="110">
           <template #default="{ row }">
-            <el-tag size="small" effect="plain" :type="row.sysmgr?.enabled ? 'success' : 'info'">
+            <el-tag size="small" effect="plain" :type="sysBadge(row.sysmgr).type">
               {{ sysBadge(row.sysmgr).text }}
             </el-tag>
           </template>
@@ -168,8 +169,10 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
           <span class="muted">共 {{ filteredTasks.length }} 个任务</span>
           <span style="flex: 1"></span>
           <el-select v-model="taskFilter" size="small" style="width: 130px;">
+            <!-- 状态值以 store 为准：cancelled（双 l）、success -->
             <el-option value="all" label="全部状态" />
             <el-option value="active" label="进行中" />
+            <el-option value="success" label="已完成" />
             <el-option value="cancelled" label="已取消" />
           </el-select>
           <el-button size="small" @click="refreshTasks()">刷新</el-button>

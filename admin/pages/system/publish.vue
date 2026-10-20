@@ -78,6 +78,7 @@ definePageMeta({
 })
 
 const { notify } = useToast()
+const { confirm } = useConfirm()
 const api = (useNuxtApp() as any).$api as any
 
 const ACTIONS = {
@@ -124,7 +125,12 @@ async function submit() {
 
   // reboot / shutdown 不可逆，必须二次确认
   if (form.action === 'reboot' || form.action === 'shutdown') {
-    if (!window.confirm(`确定要对${scopeText}下发「${label}」吗？\n\n该操作不可撤销，执行期间业务会中断。`)) return
+    const ok = await confirm(
+      `确定要对${scopeText}下发「${label}」吗？\n\n该操作不可撤销，执行期间业务会中断。`,
+      '危险操作确认',
+      { type: 'error', confirmText: '确定下发' }
+    )
+    if (!ok) return
   }
 
   busy.value = true

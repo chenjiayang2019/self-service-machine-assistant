@@ -5,101 +5,19 @@ import { fmtTime } from '~/composables/useFormat'
 useHead({ title: '程序管理 - 自助机后台管理系统' })
 
 const { $api } = useNuxtApp()
-const { toast, notify } = useToast()
+const { notify } = useToast()
 const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/admin/upgrade/tasks', { default: () => null, $fetch: $api })
-const { data: groupsData } = await useFetch<any>('/api/admin/devices/groups', { default: () => null, $fetch: $api })
-const existingGroups = computed(() => groupsData.value?.data ?? [])
 
-const form = reactive({
-  version: '',
-  packageUrl: '',
-  sha256: '',
-  size: 0,
-  scopeType: 'all',
-  deviceIds: '',
-  groups: '',
-  minCurrentVersion: '',
-  windowStart: '',
-  windowEnd: '',
-  forceUpgrade: false,
-  releaseNote: ''
-})
-
-const uploading = ref(false)
-const publishing = ref(false)
-
-async function onUploadFile(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-  uploading.value = true
-  notify('')
-  try {
-    const fd = new FormData()
-    fd.append('file', file)
-    const res = await $api<any>('/api/admin/upgrade/upload', { method: 'POST', body: fd })
-    if (res.code === 0) {
-      form.packageUrl = res.data.packageUrl
-      form.sha256 = res.data.sha256
-      form.size = res.data.size
-      notify(`升级包已上传：${res.data.originalName}`)
-    } else {
-      notify(res.message || '上传失败', false)
-    }
-  } catch (err: any) {
-    // createError 走 HTTP 错误码时 $fetch 抛错，message 在 data 中
-    notify(err?.data?.message ?? err?.message ?? '上传失败', false)
-  } finally {
-    uploading.value = false
-    input.value = ''
-  }
-}
-
-async function publish() {
-  publishing.value = true
-  notify('')
-  try {
-    const res = await $api<any>('/api/admin/upgrade/publish', {
-      method: 'POST',
-      body: {
-        version: form.version,
-        packageUrl: form.packageUrl,
-        sha256: form.sha256,
-        size: form.size,
-        scopeType: form.scopeType,
-        deviceIds: form.scopeType === 'deviceIds'
-          ? form.deviceIds.split(/[\s,;，；]+/).filter(Boolean) : undefined,
-        groups: form.scopeType === 'groups'
-          ? form.groups.split(/[\s,;，；]+/).filter(Boolean) : undefined,
-        minCurrentVersion: form.minCurrentVersion || undefined,
-        windowStart: form.windowStart ? new Date(form.windowStart).toISOString() : undefined,
-        windowEnd: form.windowEnd ? new Date(form.windowEnd).toISOString() : undefined,
-        forceUpgrade: form.forceUpgrade,
-        releaseNote: form.releaseNote || undefined
-      }
-    })
-    if (res.code === 0) {
-      notify(`任务 ${res.data.id} 发布成功`)
-      form.version = ''; form.packageUrl = ''; form.sha256 = ''; form.size = 0
-      form.minCurrentVersion = ''; form.windowStart = ''; form.windowEnd = ''
-      form.forceUpgrade = false; form.releaseNote = ''
-      await refreshTasks()
-    } else {
-      notify(res.message || '发布失败', false)
-    }
-  } catch (err: any) {
-    notify(err?.data?.message ?? err?.message ?? '发布失败', false)
-  } finally {
-    publishing.value = false
-  }
-}
+// 发布表单已迁到二级页 /upgrade/publish：本页只做任务看板，
+// 原先残留的 form / onUploadFile / publish 与 /api/admin/devices/groups 拉取都是死代码，
+// 其中 groups 请求还会在每次打开列表页时白跑一次。
 
 const fmtWindow = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '不限')
 const pkgName = (url?: string) => (url ? url.split('/').pop() : '-')
 
 // ---------- 任务看板：状态筛选 + 分页 ----------
 const TASK_PAGE_SIZE = 10
-const taskFilter = ref<'all' | 'active' | 'canceled'>('all')
+const taskFilter = ref<'all' | 'active' | 'success' | 'cancelled'>('all')
 const allTasks = computed<any[]>(() => tasksData.value?.data?.tasks ?? [])
 const filteredTasks = computed(() =>
   taskFilter.value === 'all' ? allTasks.value : allTasks.value.filter((t: any) => t.status === taskFilter.value)
@@ -130,8 +48,8 @@ const RESULT_TEXT: Record<string, string> = { success: '成功', fail: '失败',
 const stageText = (s?: string) => STAGE_TEXT[s ?? ''] ?? (s || '-')
 const resultText = (r?: string) => RESULT_TEXT[r ?? ''] ?? (r || '-')
 
+// 由 el-popconfirm 触发，这里不再二次 confirm（原先 popconfirm + window.confirm 会连问两遍）
 async function cancelTask(t: any) {
-  if (!window.confirm(`确认取消升级任务 ${t.version}（${t.id}）？\n取消后终端不会再拉取该任务。`)) return
   try {
     await $api(`/api/admin/upgrade/tasks/${t.id}`, { method: 'PATCH', body: { action: 'cancel' } })
     notify('已取消该升级任务')
@@ -169,9 +87,11 @@ async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
           <span class="muted">共 {{ filteredTasks.length }} 个任务</span>
           <span style="flex: 1"></span>
           <el-select v-model="taskFilter" size="small" style="width: 130px;">
+            <!-- 状态值以 store 为准：cancelled（双 l）、success，写成 canceled 会筛选为空 -->
             <el-option value="all" label="全部状态" />
             <el-option value="active" label="进行中" />
-            <el-option value="canceled" label="已取消" />
+            <el-option value="success" label="已完成" />
+            <el-option value="cancelled" label="已取消" />
           </el-select>
           <el-button type="primary" size="small" @click="navigateTo('/upgrade/publish')">+ 发布升级</el-button>
           <el-button size="small" @click="refreshTasks()">刷新</el-button>

@@ -114,6 +114,26 @@ elif command -v node >/dev/null 2>&1; then
   warn "Node 版本低于 22，跳过任务协议测试"
 fi
 
+# 控制中心 UI 约定（2026-10-20 踩坑后加的两条棘轮）：
+#   1) 禁用原生 window.confirm/prompt/alert：阻塞渲染线程、样式与 EP 主题脱节，
+#      内嵌/无头环境下还可能被直接吞掉（返回 false ⇒ 操作静默不执行）。
+#      迁移期漏改 8 处，其中升级页的「popconfirm + window.confirm」叠加成连问两遍。
+#   2) 操作反馈必须走 composables/useToast.ts 的全局出口：EP 迁移时各页 <AppToast> 被删，
+#      但 100+ 处 notify() 保留 ⇒ 12 个页面的成功/失败提示全部静默丢失（上传失败也没有任何提示）。
+NATIVE_DLG=$(grep -rnE "window\.(confirm|prompt|alert)[[:space:]]*\(" --include="*.vue" admin/pages admin/layouts 2>/dev/null)
+if [ -n "$NATIVE_DLG" ]; then
+  fail "控制中心使用了原生 window.confirm/prompt/alert，请改用 useConfirm() / useToast()："
+  echo "$NATIVE_DLG" | sed 's/^/           /'
+else
+  pass "控制中心无原生 confirm/prompt/alert"
+fi
+
+if grep -q "ElMessage(" admin/composables/useToast.ts 2>/dev/null; then
+  pass "操作反馈统一走 ElMessage（全局可见）"
+else
+  fail "useToast 不再是全局出口（ElMessage）——各页 notify() 会失去可见反馈"
+fi
+
 if [ "$FAST" -eq 1 ]; then
   echo "[4/6] 终端构建：--fast 模式跳过"
   echo "[5/6] 单元测试：--fast 模式跳过"

@@ -14,7 +14,8 @@ const { data: tasksData } = await useFetch<any>('/api/admin/upgrade/tasks', { de
 
 useHead({ title: '设备台账 - 自助机后台管理系统' })
 
-const { toast, notify } = useToast()
+const { notify } = useToast()
+const { confirm } = useConfirm()
 const errText = (err: any, fallback: string) => err?.data?.message ?? err?.message ?? fallback
 
 const PAGE_SIZE = 20
@@ -69,7 +70,11 @@ const bulkBusy = ref(false)
 
 // 单台设备的逻辑删除 / 恢复（与批量共用同一接口，只改 deleted_at）
 async function softDeleteOne(d: any) {
-  if (!window.confirm(`将设备「${d.deviceId}」标记为已删除？\n（逻辑删除：不删数据、不删上报历史，随时可恢复）`)) return
+  const ok = await confirm(
+    `将设备「${d.deviceId}」标记为已删除？\n（逻辑删除：不删数据、不删上报历史，随时可恢复）`,
+    '逻辑删除设备'
+  )
+  if (!ok) return
   if (d.group) notify(`提示：该设备仍属于分组「${d.group}」，如需隐藏请先移出分组`, false)
   await applyDeviceDelete([d.deviceId], false)
 }
@@ -92,7 +97,13 @@ async function applyDeviceDelete(ids: string[], restore: boolean) {
 async function bulkSoftDelete(restore: boolean) {
   const ids = [...selected.value]
   if (!ids.length) { notify('请先勾选设备', false); return }
-  if (!restore && !window.confirm(`将所选 ${ids.length} 台设备标记为已删除？\n（逻辑删除：不删数据、不删上报历史，随时可恢复）`)) return
+  if (!restore) {
+    const ok = await confirm(
+      `将所选 ${ids.length} 台设备标记为已删除？\n（逻辑删除：不删数据、不删上报历史，随时可恢复）`,
+      '批量逻辑删除'
+    )
+    if (!ok) return
+  }
   bulkBusy.value = true
   try {
     const r: any = await $api('/api/admin/devices/bulk-delete', { method: 'POST', body: { deviceIds: ids, restore } })
@@ -139,9 +150,12 @@ const cmdBusy = ref('')
 async function runNginxCommand(action: string) {
   const ids = [...selected.value]
   if (!ids.length) { notify('请先勾选设备', false); return }
-  if ((action === 'stop' || action === 'restart')
-    && !window.confirm(`确定对所选 ${ids.length} 台设备下发「${actionLabels[action]}」吗？该操作在终端空闲时执行，可能造成短时服务不可用。`)) {
-    return
+  if (action === 'stop' || action === 'restart') {
+    const ok = await confirm(
+      `确定对所选 ${ids.length} 台设备下发「${actionLabels[action]}」吗？\n该操作在终端空闲时执行，可能造成短时服务不可用。`,
+      '下发前端命令'
+    )
+    if (!ok) return
   }
   cmdBusy.value = action
   try {
@@ -324,8 +338,6 @@ async function publishUpgrade() {
         style="margin-top: 14px; justify-content: flex-end"
       />
     </div>
-
-    <AppToast :text="toast.text" :ok="toast.ok" />
   </div>
 </template>
 

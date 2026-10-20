@@ -7,7 +7,8 @@ definePageMeta({
 useHead({ title: '终端配置 - 自助机后台管理系统' })
 
 const { $api } = useNuxtApp()
-const { toast, notify } = useToast()
+const { notify } = useToast()
+const { confirm } = useConfirm()
 
 const { data: configData, refresh: refreshConfig } = await useFetch<any>('/api/admin/config', { default: () => null, $fetch: $api })
 const { data: devicesData } = await useFetch<any>('/api/admin/devices', { default: () => null, $fetch: $api })
@@ -201,7 +202,7 @@ async function dispatchAll() {
   const targetLabel = scope.value === 'global'
     ? '全局默认值（所有终端）'
     : (devices.value.find((d: any) => d.deviceId === selectedDevice.value)?.deviceName || selectedDevice.value || '所选设备')
-  if (!window.confirm(`确认把 ${count} 项配置统一下发到「${targetLabel}」？\n（显示「未设置」的项不会下发）`)) return
+  if (!(await confirm(`确认把 ${count} 项配置统一下发到「${targetLabel}」？\n（显示「未设置」的项不会下发）`, '批量下发配置'))) return
 
   batchBusy.value = true
   try {
