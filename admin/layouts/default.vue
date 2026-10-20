@@ -317,8 +317,8 @@ const TITLE_RULES: ReadonlyArray<readonly [prefix: string, title: string]> = [
   ['/logs', '运行日志']
 ]
 
-const pageTitle = computed(() => {
-  const path = route.path
+/** 路径 → 标题。页签恢复时也走它，避免恢复出旧标题 */
+function titleFor(path: string): string {
   if (path === '/') return '概览'
   // '/' 以外的规则：以 '/' 结尾的按前缀命中（/devices/ → 详情页），
   // 其余要求「整段相等」或「后接 /」，避免 /logs 吃掉 /logs-xxx
@@ -326,12 +326,49 @@ const pageTitle = computed(() => {
     prefix.endsWith('/') ? path.startsWith(prefix) : path === prefix || path.startsWith(`${prefix}/`)
   )
   return hit?.[1] ?? '概览'
-})
+}
+
+const pageTitle = computed(() => titleFor(route.path))
 
 // ---------- 多页签（导航 tab） ----------
 interface AdminTab { path: string, title: string }
 
-const tabs = ref<AdminTab[]>([])
+/** 页签落盘键。用 sessionStorage 而非 localStorage：刷新/前进后退能恢复，
+ *  但两个浏览器窗口各用各的页签列表，不会互相覆盖。 */
+const TABS_KEY = 'admin:tabs:v1'
+
+/** 从 sessionStorage 恢复页签：脏数据一律丢弃，标题按当前规则表重算 */
+function readStoredTabs(): AdminTab[] {
+  if (!import.meta.client) return []
+  try {
+    const raw = sessionStorage.getItem(TABS_KEY)
+    if (!raw) return []
+    const list: unknown = JSON.parse(raw)
+    if (!Array.isArray(list)) return []
+
+    const paths: string[] = []
+    for (const item of list as any[]) {
+      const p = item?.path
+      // 非法项、登录页、重复项都跳过；标题不信存储值，按规则表重算
+      if (typeof p !== 'string' || !p.startsWith('/') || p.startsWith('/login')) continue
+      if (paths.includes(p)) continue
+      paths.push(p)
+    }
+    return paths.map(p => ({ path: p, title: titleFor(p) }))
+  } catch {
+    return [] // 隐私模式 / 手动改坏 JSON：当作没有恢复
+  }
+}
+
+const tabs = ref<AdminTab[]>(readStoredTabs())
+
+/** 页签增删改后立即落盘，刷新才能恢复 */
+watch(tabs, (list) => {
+  if (!import.meta.client) return
+  try {
+    sessionStorage.setItem(TABS_KEY, JSON.stringify(list))
+  } catch { /* 配额满/隐私模式：只是恢复不了，不影响本次使用 */ }
+}, { deep: true })
 
 /** 页签稳定键：设备详情按具体 id 独立成页签，其余按一级路径聚合 */
 function tabKey(path: string): string {
@@ -383,6 +420,11 @@ function closeTab(t: AdminTab, e: MouseEvent) {
 
 const onLogout = async () => {
   useCookie('adminToken').value = null
+  // 退出即清空页签：下一个人登录不该看到上一个人开过哪些页
+  tabs.value = []
+  try {
+    if (import.meta.client) sessionStorage.removeItem(TABS_KEY)
+  } catch { /* 忽略 */ }
   await navigateTo('/login')
 }
 </script>
