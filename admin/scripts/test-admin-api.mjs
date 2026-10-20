@@ -202,6 +202,43 @@ for (const [name, url, payload] of [
   })
 }
 
+// ---------- 8. 任务下发范围 scopeType 不能靠兜底 ----------
+// 原实现 `['all','deviceIds','groups'].includes(body?.scopeType) ? body?.scopeType : 'all'`：
+// 拼成 'group' / 'devices' 或干脆不传 → 静默按「全部终端」下发。对 reboot / shutdown 等于让机群重启。
+// 这里只发非法请求（修好后全部 400，不会创建任何任务）。
+//
+// 注意每个 payload 都必须把 scopeType **之前**的必填项填齐，否则会被别的校验提前拦掉，
+// 断言变成「反正 400 了就算过」——第一次手测就踩了这个坑：8 条里 3 条其实是「configText 不能为空」。
+// 所以下面除了断言 400，还要断言报错信息里出现 scopeType。
+for (const [name, url, payload] of [
+  ['系统命令-拼错', '/api/admin/system/publish-command', { action: 'reboot', scopeType: 'group' }],
+  ['系统命令-缺失', '/api/admin/system/publish-command', { action: 'reboot' }],
+  ['系统命令-大小写错', '/api/admin/system/publish-command', { action: 'reboot', scopeType: 'ALL' }],
+  ['前端命令-拼错', '/api/admin/nginx/publish-command', { action: 'reload', scopeType: 'devices' }],
+  ['前端配置-拼错', '/api/admin/nginx/publish-config', { configText: 'server { listen 8080; }', scopeType: 'devcie' }],
+  ['前端网页-拼错', '/api/admin/nginx/publish-web', { version: '99.0.0', packageUrl: '/uploads/not-exist.zip', scopeType: 'host' }],
+  ['升级-拼错', '/api/admin/upgrade/publish', { version: '9.9.9', packageUrl: '/packages/x.zip', scopeType: 'group' }]
+]) {
+  await checkAsync(`POST ${url} scopeType 非法必须 400（${name}）`, async () => {
+    const r = await post(url, payload)
+    if (r.status !== 400) return `期望 400，实际 ${r.status}（会静默按「全部终端」下发）`
+    const msg = r.json?.data?.message ?? r.json?.message ?? ''
+    if (!/scopeType/.test(msg)) return `虽然 400，但报的是「${msg}」——请求没走到作用域校验，这条断言是假通过`
+    return true
+  })
+}
+
+// ---------- 9. 前端配置编辑页的请求体契约 ----------
+// 真实事故：/nginx/config 页「校验并下发」发的是 { deviceId, config }，而接口读 configText + scopeType/deviceIds，
+// 于是每次点击都 400「configText 不能为空」——按钮一直是死的，且旧逻辑还会把「只给了 deviceId」当成全部终端。
+// 这条断言的报错文案必须点名 configText，否则说明接口悄悄改了字段名而页面没跟上。
+await checkAsync('POST /api/admin/nginx/publish-config 旧页面形状必须 400 且点名 configText', async () => {
+  const r = await post('/api/admin/nginx/publish-config', { deviceId: 'SM-TEST', config: 'server { listen 8080; }' })
+  if (r.status !== 400) return `期望 400，实际 ${r.status}（不认识字段名却没报错，问题会被藏起来）`
+  const msg = r.json?.data?.message ?? r.json?.message ?? ''
+  return /configText/.test(msg) ? true : `400 但报的是「${msg}」，没有点名字段名`
+})
+
 // ---------- 汇总 ----------
 console.log(`  结果: ${pass} 通过, ${fail} 失败`)
 if (fail) {

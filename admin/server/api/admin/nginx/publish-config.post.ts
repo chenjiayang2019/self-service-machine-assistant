@@ -1,4 +1,5 @@
 import { fail } from '../../../utils/http-error'
+import { parseTaskScopeType } from '../../../utils/task-scope'
 import { createNginxTask, saveNginxConfig, type NginxTask } from '../../../utils/store'
 
 const MAX_CONFIG_SIZE = 512 * 1024
@@ -20,7 +21,8 @@ export default defineEventHandler(async (event) => {
   if (!/server\s*\{/.test(configText)) warnings.push('配置中未发现 server 块，请确认是否为完整配置')
   if (!/\blisten\b/.test(configText)) warnings.push('配置中未发现 listen 指令，nginx 可能无法对外提供服务')
 
-  const scopeType = ['all', 'deviceIds', 'groups'].includes(body?.scopeType) ? body.scopeType : 'all'
+  // scopeType 必填且只能是 all/deviceIds/groups：拼错不再静默按「全部终端」下发（见 utils/task-scope.ts）
+  const scopeType = parseTaskScopeType(body?.scopeType)
   const deviceIds = Array.isArray(body?.deviceIds) ? body.deviceIds.map(String).filter(Boolean) : []
   const groups = Array.isArray(body?.groups) ? body.groups.map(String).filter(Boolean) : []
   if (scopeType === 'deviceIds' && deviceIds.length === 0) {

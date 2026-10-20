@@ -76,10 +76,17 @@ async function applyConfig() {
   try {
     const r: any = await api('/api/admin/nginx/publish-config', {
       method: 'POST',
-      body: { deviceId: deviceId.value, config: configText.value }
+      body: {
+        // 实测坑：这里原本发的是 { deviceId, config }，接口读的是 configText + scopeType/deviceIds，
+        // 于是点「校验并下发」必然 400「configText 不能为空」；且只给 deviceId 不给 scopeType 时，
+        // 旧逻辑会把它当成「全部终端」下发。本页是单设备编辑，必须显式声明 deviceIds。
+        configText: configText.value,
+        scopeType: 'deviceIds',
+        deviceIds: [deviceId.value]
+      }
     })
     if (r.code !== 0) throw new Error(r.message || '下发失败')
-    notify('配置校验通过并已下发')
+    notify('配置任务已创建，终端空闲时校验并应用（校验失败会保留原配置）')
   } catch (e: any) {
     notify(errMsg(e), false)
   } finally {
