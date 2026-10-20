@@ -100,7 +100,6 @@
           :class="{ active: isActiveTab(t) }"
           @click="goTab(t)"
         >
-          <span class="tabbar-dot" />
           <span class="tabbar-text">{{ t.title }}</span>
           <span v-if="tabs.length > 1" class="tabbar-close" @click.stop="closeTab(t, $event)">×</span>
         </button>
