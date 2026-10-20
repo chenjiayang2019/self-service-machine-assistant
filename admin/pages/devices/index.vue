@@ -297,7 +297,9 @@ async function publishUpgrade() {
         </el-table-column>
         <el-table-column label="在线" width="90">
           <template #default="{ row: d }">
-            <StatusBadge :status="d.online ? 'online' : 'offline'" :label="d.online ? '在线' : '离线'" />
+            <el-tag size="small" effect="plain" :type="d.online ? 'success' : 'info'">
+              {{ d.online ? '在线' : '离线' }}
+            </el-tag>
           </template>
         </el-table-column>
         <el-table-column label="版本" width="90">

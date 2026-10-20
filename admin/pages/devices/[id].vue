@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ keepalive: true , help: '<span class="mono">{{ deviceId }}</span><NuxtLink to="/devices" style="margin-left: 12px; color: var(--primary)">← 返回台账</NuxtLink>'})
+definePageMeta({ keepalive: true, help: '单台终端的详细信息：在线状态、硬件模块、历史上报（最新在前）。分组名用于「按分组」批量发布，与发布页填写的分组名需一致。' })
 import { deviceLabel, fmtAgo, fmtTime, statusText } from '~/composables/useFormat'
 
 const route = useRoute()
@@ -15,6 +15,10 @@ useHead({ title: '设备详情 - 自助机后台管理系统' })
 
 const { notify } = useToast()
 const errText = (err: any, fallback: string) => err?.data?.message ?? err?.message ?? fallback
+
+/** 模块状态 → el-tag 类型（与概览页同一套口径：online/warning/error） */
+const moduleTagType = (s?: string) =>
+  s === 'online' ? 'success' : s === 'warning' ? 'warning' : s === 'error' ? 'danger' : 'info'
 
 // ---------- 分组编辑 ----------
 const groupDraft = ref('')
@@ -45,9 +49,11 @@ async function saveGroup() {
 // ---------- 历史日志（分页） ----------
 const PAGE_SIZE = 20
 const history = ref<any>({ items: [], total: 0, page: 1, pageSize: PAGE_SIZE, totalPages: 1 })
+const historyPage = ref(1)
 const historyLoading = ref(false)
 
 async function loadHistory(page = 1) {
+  historyPage.value = page
   historyLoading.value = true
   try {
     const r: any = await $api(
@@ -67,94 +73,139 @@ onMounted(() => loadHistory(1))
 
 <template>
   <div>
-    <h1 class="page-title">设备详情</h1>
+    <el-page-header class="mb" @back="navigateTo('/devices')">
+      <template #content><span class="title">设备详情</span></template>
+      <template #extra>
+        <el-button size="small" @click="refresh(); loadHistory(historyPage)">刷新</el-button>
+      </template>
+    </el-page-header>
 
-    <div v-if="data?.data" class="card">
-      <h2>基本信息</h2>
-      <table class="table">
-        <tbody>
-          <tr><td class="kv-k">名称</td><td>{{ deviceLabel({ deviceId: data.data.deviceId, deviceName: data.data.latest?.deviceName }) }}</td></tr>
-          <tr><td class="kv-k">设备 ID</td><td class="mono">{{ data.data.deviceId }}</td></tr>
-          <tr><td class="kv-k">在线状态</td><td><StatusBadge :status="data.data.online ? 'online' : 'offline'" :label="data.data.online ? '在线' : '离线'" /></td></tr>
-          <tr><td class="kv-k">当前版本</td><td class="mono">v{{ data.data.appVersion || '-' }}</td></tr>
-          <tr><td class="kv-k">首次接入</td><td>{{ fmtTime(data.data.firstSeen) }}</td></tr>
-          <tr><td class="kv-k">最近上报</td><td>{{ fmtTime(data.data.lastSeen) }}（{{ fmtAgo(data.data.lastSeen) }}）</td></tr>
-          <tr><td class="kv-k">上报条数</td><td>{{ data.data.reportCount }}</td></tr>
-          <tr v-if="data.data.latest?.system">
-            <td class="kv-k">系统资源</td>
-            <td class="muted">
-              CPU {{ data.data.latest.system.cpuUsage ?? '-' }}% ·
-              内存 {{ data.data.latest.system.memUsage ?? '-' }}% ·
-              磁盘剩余 {{ data.data.latest.system.diskFreeGB ?? '-' }}GB ·
-              运行 {{ Math.round((data.data.latest.system.uptimeSec ?? 0) / 3600) }}h
-            </td>
-          </tr>
-          <tr v-if="data.data.latest?.modules?.length">
-            <td class="kv-k">模块状态</td>
-            <td>
-              <span v-for="m in data.data.latest.modules" :key="m.name" style="margin-right: 6px">
-                <StatusBadge :status="m.status" :label="`${m.name}·${statusText(m.status)}`" />
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <el-card v-if="data?.data" shadow="never" class="mb">
+      <template #header>
+        <div class="card-head"><span>基本信息</span></div>
+      </template>
+
+      <el-descriptions :column="2" border size="small">
+        <el-descriptions-item label="名称">
+          {{ deviceLabel({ deviceId: data.data.deviceId, deviceName: data.data.latest?.deviceName }) }}
+        </el-descriptions-item>
+        <el-descriptions-item label="设备 ID"><span class="mono">{{ data.data.deviceId }}</span></el-descriptions-item>
+        <el-descriptions-item label="在线状态">
+          <el-tag size="small" effect="plain" :type="data.data.online ? 'success' : 'info'">
+            {{ data.data.online ? '在线' : '离线' }}
+          </el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="当前版本"><span class="mono">v{{ data.data.appVersion || '-' }}</span></el-descriptions-item>
+        <el-descriptions-item label="首次接入"><span class="muted">{{ fmtTime(data.data.firstSeen) }}</span></el-descriptions-item>
+        <el-descriptions-item label="最近上报">
+          <span class="muted">{{ fmtTime(data.data.lastSeen) }}（{{ fmtAgo(data.data.lastSeen) }}）</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="上报条数">{{ data.data.reportCount }}</el-descriptions-item>
+        <el-descriptions-item v-if="data.data.latest?.system" label="系统资源">
+          <span class="muted">
+            CPU {{ data.data.latest.system.cpuUsage ?? '-' }}% ·
+            内存 {{ data.data.latest.system.memUsage ?? '-' }}% ·
+            磁盘剩余 {{ data.data.latest.system.diskFreeGB ?? '-' }}GB ·
+            运行 {{ Math.round((data.data.latest.system.uptimeSec ?? 0) / 3600) }}h
+          </span>
+        </el-descriptions-item>
+        <el-descriptions-item v-if="data.data.latest?.modules?.length" label="模块状态" :span="2">
+          <el-tag
+            v-for="m in data.data.latest.modules"
+            :key="m.name"
+            size="small"
+            effect="plain"
+            :type="moduleTagType(m.status)"
+            style="margin: 2px 6px 2px 0"
+          >{{ m.name }}·{{ statusText(m.status) }}</el-tag>
+        </el-descriptions-item>
+      </el-descriptions>
 
       <div class="group-edit">
-        <label class="kv-k">所属分组</label>
-        <input v-model="groupDraft" class="input" placeholder="如：华北区 / A 组（留空表示不分组）" />
-        <button class="btn" :disabled="saving" @click="saveGroup">{{ saving ? '保存中…' : '保存分组' }}</button>
+        <span class="group-label">所属分组</span>
+        <el-input
+          v-model="groupDraft"
+          placeholder="如：华北区 / A 组（留空表示不分组）"
+          clearable
+          style="max-width: 320px;"
+        />
+        <el-button type="primary" :loading="saving" @click="saveGroup">保存分组</el-button>
       </div>
       <p class="hint">分组用于「升级发布」按组批量推送：在发布页选择「分组」范围并填入此处相同的分组名即可。</p>
-    </div>
+    </el-card>
 
-    <div v-if="data?.data" class="card">
-      <h2>历史上报日志（最新在前）</h2>
-      <div v-if="history.items.length" class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr><th>时间</th><th>Seq</th><th>版本</th><th>模块状态</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="(h, i) in history.items" :key="i">
-              <td class="muted">{{ fmtTime(h.timestamp) }}</td>
-              <td>{{ h.seq }}</td>
-              <td class="mono">{{ h.appVersion ? 'v' + h.appVersion : '-' }}</td>
-              <td>
-                <span v-for="m in h.modules" :key="m.name" style="margin-right: 6px">
-                  <StatusBadge :status="m.status" :label="`${m.name}·${statusText(m.status)}`" />
-                </span>
-                <span v-if="!h.modules?.length" class="muted">暂无</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+    <el-card v-if="data?.data" shadow="never">
+      <template #header>
+        <div class="card-head">
+          <span>历史上报日志</span>
+          <span class="muted">最新在前 · 共 {{ history.total }} 条</span>
+        </div>
+      </template>
+
+      <el-table
+        :data="history.items"
+        size="small"
+        stripe
+        v-loading="historyLoading"
+        empty-text="暂无历史上报"
+        max-height="520"
+      >
+        <el-table-column label="时间" width="180">
+          <template #default="{ row }"><span class="muted">{{ fmtTime(row.timestamp) }}</span></template>
+        </el-table-column>
+        <el-table-column prop="seq" label="Seq" width="90" />
+        <el-table-column label="版本" width="110">
+          <template #default="{ row }"><span class="mono">{{ row.appVersion ? 'v' + row.appVersion : '-' }}</span></template>
+        </el-table-column>
+        <el-table-column label="模块状态" min-width="320">
+          <template #default="{ row }">
+            <el-tag
+              v-for="m in row.modules ?? []"
+              :key="m.name"
+              size="small"
+              effect="plain"
+              :type="moduleTagType(m.status)"
+              style="margin: 2px 6px 2px 0"
+            >{{ m.name }}·{{ statusText(m.status) }}</el-tag>
+            <span v-if="!(row.modules ?? []).length" class="muted">暂无</span>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="pager">
+        <el-pagination
+          v-model:current-page="historyPage"
+          :page-size="PAGE_SIZE"
+          :total="history.total"
+          layout="total, prev, pager, next"
+          background
+          hide-on-single-page
+          @current-change="loadHistory"
+        />
       </div>
-      <div v-else class="empty">{{ historyLoading ? '加载中…' : '暂无历史上报' }}</div>
+    </el-card>
 
-      <AppPagination
-        v-if="history.total > PAGE_SIZE"
-        :page="history.page"
-        :total-pages="history.totalPages"
-        :total="history.total"
-        @change="loadHistory"
-      />
-    </div>
-
-    <div v-if="data && data.code === 404" class="card empty">设备不存在</div>
-    <div v-else-if="!data" class="card empty">加载中…</div>
+    <el-card v-if="data && data.code === 404" shadow="never">
+      <el-empty description="设备不存在" :image-size="90" />
+    </el-card>
+    <el-card v-else-if="!data" shadow="never">
+      <el-empty description="加载中…" :image-size="90" />
+    </el-card>
   </div>
 </template>
 
 <style scoped>
-.kv-k { width: 140px; color: var(--text-2); }
+.mb { margin-bottom: 16px; }
+.title { font-size: 16px; font-weight: 600; }
+.card-head { display: flex; align-items: center; gap: 10px; }
+.card-head .muted { font-size: 12.5px; color: var(--muted, #94a3b8); }
 .group-edit {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  border-top: 1px solid var(--border); padding-top: 16px; margin-top: 6px;
+  border-top: 1px solid var(--border, #e5e7eb); padding-top: 16px; margin-top: 16px;
 }
-.group-edit .input {
-  flex: 1; min-width: 220px; padding: 8px 10px; border: 1px solid var(--border);
-  border-radius: 8px; background: #fff; color: var(--text); font-size: 13px;
-}
-.hint { margin-top: 10px; font-size: 12px; color: var(--text-2); }
+.group-label { width: 70px; color: var(--muted, #94a3b8); font-size: 13px; }
+.hint { margin-top: 10px; font-size: 12px; color: var(--muted, #94a3b8); }
+.pager { display: flex; justify-content: flex-end; margin-top: 12px; }
+.mono { font-family: ui-monospace, monospace; font-size: 12px; }
+.muted { color: var(--muted, #94a3b8); }
 </style>
