@@ -190,6 +190,20 @@ else
     warn "Node 版本低于 22，跳过数据库迁移测试（需要 --experimental-strip-types）"
   fi
 
+  # 控制中心类型检查：`nuxt build` 走 esbuild 转译，**不做类型检查**，
+  # 所以类型错误会一直躺着不报错（历史上累积了 7 处：readBody 的 `Record | {}` 联合、
+  # setHeader 的 string|number、node:sqlite 的 changes bigint）。这里显式跑一次 tsc。
+  if [ -x admin/node_modules/.bin/tsc ]; then
+    if OUT=$(cd admin && ./node_modules/.bin/tsc --noEmit -p tsconfig.json 2>&1); then
+      pass "控制中心类型检查（tsc --noEmit）"
+    else
+      fail "控制中心类型检查失败（构建不会报，但类型契约已破）："
+      echo "$OUT" | head -12 | sed 's/^/           /'
+    fi
+  else
+    warn "未安装 typescript（admin/node_modules/.bin/tsc），跳过类型检查"
+  fi
+
   # ------------------------------------------------------------- 6. 控制中心
   echo ""
   echo "[6/6] 控制中心构建（nuxt build）"

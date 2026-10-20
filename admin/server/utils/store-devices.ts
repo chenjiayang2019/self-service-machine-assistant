@@ -223,7 +223,8 @@ export function softDeleteDevices(deviceIds: string[]): number {
   const stmt = db.prepare('UPDATE devices SET deleted_at = ? WHERE device_id = ? AND deleted_at IS NULL')
   const now = new Date().toISOString()
   let n = 0
-  for (const id of deviceIds.filter(Boolean)) n += stmt.run(now, id).changes
+  // node:sqlite 的 changes 是 number | bigint（大表时可能走 bigint），统一转 number
+  for (const id of deviceIds.filter(Boolean)) n += Number(stmt.run(now, id).changes)
   return n
 }
 
@@ -231,7 +232,7 @@ export function softDeleteDevices(deviceIds: string[]): number {
 export function restoreDevices(deviceIds: string[]): number {
   const stmt = db.prepare('UPDATE devices SET deleted_at = NULL WHERE device_id = ? AND deleted_at IS NOT NULL')
   let n = 0
-  for (const id of deviceIds.filter(Boolean)) n += stmt.run(id).changes
+  for (const id of deviceIds.filter(Boolean)) n += Number(stmt.run(id).changes)
   return n
 }
 

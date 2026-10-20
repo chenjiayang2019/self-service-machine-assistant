@@ -8,7 +8,8 @@ export default defineEventHandler(async (event) => {
     throw fail(400, '缺少任务 id')
   }
 
-  const body = await readBody<Record<string, any>>(event).catch(() => ({}))
+  // 空 body 也要能取消：catch 的返回类型必须与 readBody<T> 一致，否则 body 退化成 Record | {} 联合类型
+  const body = await readBody<Record<string, any>>(event).catch((): Record<string, any> => ({}))
   const action = String(body?.action ?? 'cancel')
   if (action !== 'cancel') {
     throw fail(400, `不支持的操作：${action}`)

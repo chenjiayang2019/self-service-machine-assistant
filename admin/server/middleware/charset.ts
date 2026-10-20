@@ -17,8 +17,8 @@ export default defineEventHandler((event) => {
             /^application\/json\b/i.test(value) &&
             !/charset/i.test(value)
         ) {
-            return originalSetHeader(name, `${value}; charset=utf-8`)
+            return originalSetHeader(String(name), `${value}; charset=utf-8`)
         }
-        return originalSetHeader(name, value)
+        return originalSetHeader(String(name), value)
     } as typeof res.setHeader
 })
