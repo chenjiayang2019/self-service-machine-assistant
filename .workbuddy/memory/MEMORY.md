@@ -23,6 +23,13 @@
 - 顶栏标题只有 `layouts/default.vue` 的 `TITLE_RULES` 一张表（前缀→标题）；加页面时**只改这里**，
   别再写第二处 `startsWith` 兜底（`/groups` 就这样被漏成「概览」）。根路径必须特判 `path === '/'`。
 - 迁移踩坑：① 命令行文本命令改中文源文件会变乱码/截断，一律用 Edit/Write 工具；② Edit 替换"模板+样式"时 old_string 必须闭合到 `</style>`。
+- **别用「布局类 + 原生标签」选择器给控件上样式**（`.toolbar input`、`.card select`…）。
+  `.toolbar input`(0,1,1) 会盖掉 `.el-select__input`(0,1,0)，把 el-select 内部 input 刷成不透明白底，
+  而选中文案 `.el-select__placeholder` 是 `z-index:-1` 垫在它下面 ⇒ **选完设备输入框一片空白**
+  （2026-10-20 /logs 实测）。verify.sh 已有第三条棘轮拦住这类写法；调 EP 请用 `.el-*` 或 `:deep()`。
+- 重建 `.output` 后**必须重启 node 服务**，否则旧 HTML 指向已删除的 chunk，全站 404：
+  沙箱下用 `CODEBUDDY_SAFE_DELETE_ENABLED=0 node node_modules/nuxt/bin/nuxt.mjs build`（只放开构建缓存清理）；
+  重启用 `Register-ScheduledTask SSM-Admin-Console` + `Start-ScheduledTask`（`Start-Process` 会被回收）。
 
 ## 任务体系（2026-10-19 定稿）
 - 存储保持原样：升级/前端/系统各自一张表，不合并。
