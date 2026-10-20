@@ -2,6 +2,7 @@
  * 设备与状态上报：设备列表/详情/历史、分组、在线判定。
  */
 import { db, REPORT_HISTORY_LIMIT } from './store-db'
+import { setDeviceGroups } from './store-groups'
 
 export interface ReportModuleStatus {
   name: string
@@ -198,11 +199,19 @@ export function listDeviceReports(deviceId: string, page = 1, pageSize = 20) {
   }
 }
 
-// 设置单台设备的分组（groups 升级范围的写入口）
+/**
+ * 设置单台设备的分组（设备详情页 / PATCH 接口的入口）。
+ *
+ * 必须**同时**改成员表与主分组：只写 `devices.group_name` 会留下旧成员行，
+ * 而读取是「成员表 ∪ group_name」并集 ⇒ 改到 B 之后设备仍显示在 A，
+ * 且 A 组删不掉、按 A 组下发仍会命中它。
+ */
 export function updateDeviceGroup(deviceId: string, group: string): boolean {
-  const res = db.prepare('UPDATE devices SET group_name = ? WHERE device_id = ?')
-    .run(group ?? '', deviceId)
-  return res.changes > 0
+  const exists = db.prepare('SELECT device_id FROM devices WHERE device_id = ?').get(deviceId)
+  if (!exists) return false
+  const g = String(group ?? '').trim()
+  setDeviceGroups(deviceId, g ? [g] : [])
+  return true
 }
 
 // 批量设置分组（按 deviceId 列表）
@@ -226,19 +235,20 @@ export function restoreDevices(deviceIds: string[]): number {
   return n
 }
 
+/**
+ * 批量设置分组（设备台账勾选后一键归入 / 移出）。
+ * 与单台走同一条写入路径，避免两套语义；每台各自一个事务（setDeviceGroups 内部管理），
+ * 批量规模是「一页勾选」量级，不做外层事务换取实现简单与 fail-safe。
+ */
 export function bulkSetGroup(deviceIds: string[], group: string): number {
-  const stmt = db.prepare('UPDATE devices SET group_name = ? WHERE device_id = ?')
+  const g = String(group ?? '').trim()
   let n = 0
   for (const id of deviceIds.filter(Boolean)) {
-    n += stmt.run(group ?? '', id).changes
+    if (updateDeviceGroup(id, g)) n++
   }
   return n
 }
 
 // 已存在的非空分组名（供发布升级时选择）
-export function listGroups(): string[] {
-  const rows = db.prepare(
-    "SELECT DISTINCT group_name FROM devices WHERE group_name != '' ORDER BY group_name"
-  ).all() as any[]
-  return rows.map(r => r.group_name)
-}
+// 分组名全集请用 /api/admin/devices/groups（成员表 ∪ group_name）；
+// 这里原先的 listGroups() 只读 devices.group_name，会漏掉仅存在于成员表的分组，已删除。

@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import { isTaskCompleted } from './task-protocol'
 import { db, UPGRADE_REPORT_LIMIT, getPackageDir } from './store-db'
+import { isDeviceInAnyGroup } from './store-groups'
 
 export interface UpgradeTask {
   id: string
@@ -181,7 +182,7 @@ export function findUpgradeForDevice(
   deviceId: string,
   currentVersion: string
 ): (Pick<UpgradeTask, 'id' | 'version' | 'packageUrl' | 'sha256' | 'size' | 'window' | 'forceUpgrade'>) | null {
-  const deviceRow = db.prepare('SELECT * FROM devices WHERE device_id = ?').get(deviceId) as any
+  // 不再预读设备行：groups 匹配改走 isDeviceInAnyGroup（成员表 ∪ 主分组），省掉每次轮询的一次查询
   const tasks = db.prepare(
     "SELECT * FROM upgrade_tasks WHERE status = 'active' ORDER BY created_at DESC"
   ).all() as any[]
@@ -190,9 +191,9 @@ export function findUpgradeForDevice(
 
   for (const r of tasks) {
     const task = rowToTask(r)
-    // 范围匹配
+    // 范围匹配（groups 走「成员表 ∪ 主分组」并集：多分组设备的非主分组同样要命中）
     if (task.scope.type === 'deviceIds' && !task.scope.deviceIds?.includes(deviceId)) continue
-    if (task.scope.type === 'groups' && !(deviceRow?.group_name && task.scope.groups?.includes(deviceRow.group_name))) continue
+    if (task.scope.type === 'groups' && !isDeviceInAnyGroup(deviceId, task.scope.groups ?? [])) continue
     // 最低版本约束：以终端本次请求携带的版本为准，避免使用过期上报值
     if (task.scope.minCurrentVersion && !isValidSemver(task.scope.minCurrentVersion)) continue
     if (task.scope.minCurrentVersion && semverLess(currentVersion, task.scope.minCurrentVersion)) continue

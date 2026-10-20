@@ -4,6 +4,7 @@
 import { db } from './store-db'
 import { isTaskCompleted } from './task-protocol'
 import { parseLatest } from './store-devices'
+import { countDevicesInGroups, isDeviceInAnyGroup } from './store-groups'
 
 // ---------- 系统管理任务（命令通道，与 nginx 同构） ----------
 
@@ -95,9 +96,8 @@ function countSystemTargets(taskId: string): number {
   }
   if (row.scope_type === 'groups') {
     const groups: string[] = row.scope_groups ? JSON.parse(row.scope_groups) : []
-    if (!groups.length) return 0
-    const placeholders = groups.map(() => '?').join(',')
-    return count(`SELECT COUNT(*) c FROM devices WHERE group_name IN (${placeholders})`, ...groups)
+    // 与 findSystemTaskForDevice 同口径：成员表 ∪ 主分组、按设备去重
+    return countDevicesInGroups(groups)
   }
   return 0
 }
@@ -142,7 +142,6 @@ export function listSystemTasksWithStats() {
  * 按发布时间先后执行，与 findNginxTaskForDevice 一致。
  */
 export function findSystemTaskForDevice(deviceId: string): (Pick<SystemTask, 'id' | 'type' | 'version' | 'packageUrl' | 'sha256' | 'size' | 'configText' | 'action' | 'force'> & { hasTask: true }) | null {
-  const deviceRow = db.prepare('SELECT * FROM devices WHERE device_id = ?').get(deviceId) as any
   const tasks = db.prepare(`
     SELECT * FROM system_tasks
     WHERE status = 'active'
@@ -156,7 +155,8 @@ export function findSystemTaskForDevice(deviceId: string): (Pick<SystemTask, 'id
   for (const r of tasks) {
     const task = rowToSystemTask(r)
     if (task.scope.type === 'deviceIds' && !task.scope.deviceIds?.includes(deviceId)) continue
-    if (task.scope.type === 'groups' && !(deviceRow?.group_name && task.scope.groups?.includes(deviceRow.group_name))) continue
+    // groups 走「成员表 ∪ 主分组」并集，只比对 devices.group_name 会漏掉非主分组设备
+    if (task.scope.type === 'groups' && !isDeviceInAnyGroup(deviceId, task.scope.groups ?? [])) continue
     return {
       hasTask: true as const,
       id: task.id,

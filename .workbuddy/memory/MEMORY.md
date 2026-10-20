@@ -18,6 +18,9 @@
 - 成功阶段：升级 `verify|install`、前端 `install|command`、系统 `verify`（三者不同）。
 - 取任务：`GET /api/terminal/plugin-tasks?kind=nginx|system&deviceId=`。
 - 回归：`admin/scripts/test-task-protocol.mjs`（15 项零依赖），挂进 `scripts/verify.sh` 审计段。
+- **按分组下发口径**（2026-10-20 修）：设备归属 = `device_group_members` ∪ `devices.group_name`（主分组）；
+  匹配与计数一律走 `isDeviceInAnyGroup()` / `countDevicesInGroups()`，只比 `group_name` 会静默漏掉非主分组设备（看板还显示目标 0）。
+  写分组也必须清旧成员行（统一 `setDeviceGroups`）。回归：`admin/scripts/test-group-scope.mjs`（20 项）。
 
 ## ThisDLL 主程序（C# 终端侧）
 - HTTP=8081 / WS=8082，监听 `::`（IPv6 双栈）；外部 curl 取需 `curl -g "http://[::1]:8081/..."`。

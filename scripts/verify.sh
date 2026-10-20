@@ -114,6 +114,17 @@ elif command -v node >/dev/null 2>&1; then
   warn "Node 版本低于 22，跳过任务协议测试"
 fi
 
+# 按分组下发口径（成员表 ∪ 主分组）：任务匹配 / 目标数 / 改分组写入，三个 store 共用同一套判定。
+# 这里出错的形态是「静默漏设备」——不报错、看板还显示目标 0 台，只能靠断言兜住。
+if command -v node >/dev/null 2>&1 && node -e "process.exit(+process.versions.node.split('.')[0] >= 22 ? 0 : 1)" 2>/dev/null; then
+  if OUT=$(node --experimental-strip-types --experimental-sqlite admin/scripts/test-group-scope.mjs 2>&1); then
+    pass "分组作用域：$(echo "$OUT" | grep -E '^结果' | tail -1)"
+  else
+    fail "分组作用域测试失败（成员表 ∪ 主分组 口径被改坏，按分组下发会漏设备）："
+    echo "$OUT" | grep -E '^  \[FAIL\]|Error|错误' | head -10 | sed 's/^/           /'
+  fi
+fi
+
 # 控制中心 UI 约定（2026-10-20 踩坑后加的两条棘轮）：
 #   1) 禁用原生 window.confirm/prompt/alert：阻塞渲染线程、样式与 EP 主题脱节，
 #      内嵌/无头环境下还可能被直接吞掉（返回 false ⇒ 操作静默不执行）。

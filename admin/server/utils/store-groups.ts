@@ -1,11 +1,15 @@
 import { db } from './store-db'
 
 /**
- * 设备分组：分组的"身份"存在 `device_groups`（支持空分组、备注、软删），
- * 设备归属**仍以 `devices.group_name` 为唯一事实来源**（不复制、不做外键）。
+ * 设备分组：分组的"身份"存在 `device_groups`（支持空分组、备注、软删）。
+ *
+ * 设备归属有**两处来源**，读取一律取并集（`listDeviceGroupsOf` / `countDevicesInGroups`）：
+ * - `device_group_members`：多对多成员表，一台设备可属于多个分组（新功能，唯一入口 setDeviceGroups）；
+ * - `devices.group_name`：**主分组**（= 成员表里的第一个），兼容按 groups 作用域的旧读法与老终端。
+ * 写入时必须两处一起改，只改 `group_name` 会留下幽灵分组（旧组删不掉、按旧组下发仍会命中）。
  *
  * 删除语义（重要）：分组只做**软删**（`deleted_at`），且**组内还有设备时拒绝删除**；
- * 移出设备只清 `devices.group_name`，**绝不删除设备记录**。
+ * 移出设备只清成员关系，**绝不删除设备记录**。
  */
 
 export interface DeviceGroupRow {
@@ -137,17 +141,37 @@ export function listDeviceGroupsOf(deviceId: string): string[] {
   return rows.map(r => String(r.group_name))
 }
 
-/** 全部分组 → 设备数（排除已逻辑删除设备） */
-export function listGroupDeviceIds(groupName: string): string[] {
-  const rows = db.prepare(`
-    SELECT m.device_id FROM device_group_members m
-    JOIN devices d ON d.device_id = m.device_id AND d.deleted_at IS NULL
-    WHERE m.group_name = ?
-    UNION
-    SELECT d.device_id FROM devices d WHERE d.group_name = ? AND d.deleted_at IS NULL
-    ORDER BY device_id
-  `).all(groupName, groupName) as any[]
-  return rows.map(r => String(r.device_id))
+/**
+ * 设备是否属于给定分组中的任意一个（并集语义）。
+ *
+ * 这是「按分组下发任务」的唯一判定口径：任务范围里的分组名必须与**成员表 ∪ 遗留 group_name**
+ * 求交，不能只看 `devices.group_name` —— 那只是「主分组」（`setDeviceGroups` 写入的第一个），
+ * 一台设备可以同时属于 A/B，主分组是 A；若任务发给 B，用旧写法会把这台设备静默漏掉。
+ */
+export function isDeviceInAnyGroup(deviceId: string, groups: string[]): boolean {
+  if (!groups.length) return false
+  const wanted = new Set(groups)
+  return listDeviceGroupsOf(deviceId).some(g => wanted.has(g))
+}
+
+/**
+ * 分组集合 → 会收到任务的终端数（去重）。
+ *
+ * 与 `isDeviceInAnyGroup` 同一口径，否则看板分母和「终端到底会不会拉到」对不上
+ * （旧写法 `WHERE group_name IN (...)` 既漏了成员表，也没去重）。
+ * 不做 `deleted_at` 过滤：软删只是后台隐藏，终端仍在轮询，确实会收到任务。
+ */
+export function countDevicesInGroups(groups: string[]): number {
+  if (!groups.length) return 0
+  const placeholders = groups.map(() => '?').join(',')
+  const row = db.prepare(`
+    SELECT COUNT(DISTINCT device_id) AS n FROM (
+      SELECT m.device_id AS device_id FROM device_group_members m WHERE m.group_name IN (${placeholders})
+      UNION
+      SELECT d.device_id AS device_id FROM devices d WHERE d.group_name IN (${placeholders})
+    )
+  `).get(...groups, ...groups) as any
+  return Number(row?.n ?? 0)
 }
 
 /**
