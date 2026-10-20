@@ -105,14 +105,14 @@ export function updateDeviceGroupInfo(
 
       db.prepare('UPDATE device_groups SET name = ?, note = ? WHERE name = ?').run(newName, next.note ?? '', oldName)
       db.prepare('UPDATE devices SET group_name = ? WHERE group_name = ?').run(newName, oldName)
-      // 成员表必须同步改名：所有读取都走「成员表 ∪ group_name」并集，
-      // 漏掉这里会出现"改名后设备仍挂在旧分组"（统计/筛选/下发范围全部错乱）。
-      // 排除目标组里已存在同名成员的情况，避免主键冲突导致整笔改名回滚。
+      // 先删「目标组里已有同设备」的旧成员行：既不触发主键冲突，也不留残留——
+      // 旧组改名后就不存在了，残留行会让设备继续显示一个幽灵分组（并集读取会把它捞出来）。
       db.prepare(`
-        UPDATE device_group_members SET group_name = ?
+        DELETE FROM device_group_members
         WHERE group_name = ?
-          AND device_id NOT IN (SELECT device_id FROM device_group_members WHERE group_name = ?)
-      `).run(newName, oldName, newName)
+          AND device_id IN (SELECT device_id FROM device_group_members WHERE group_name = ?)
+      `).run(oldName, newName)
+      db.prepare('UPDATE device_group_members SET group_name = ? WHERE group_name = ?').run(newName, oldName)
 
       db.exec('COMMIT')
       return { ok: true, renamedDevices: affected }
