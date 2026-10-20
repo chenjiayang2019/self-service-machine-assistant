@@ -56,7 +56,7 @@ const moduleLabel = (m: any) => {
         </div>
       </template>
 
-      <el-table :data="devices" size="small" stripe empty-text="暂无终端上报数据，等待自助机接入…">
+      <el-table :data="devices" size="small" stripe scrollbar-always-on empty-text="暂无终端上报数据，等待自助机接入…">
         <el-table-column label="名称" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">{{ deviceLabel(row) }}</template>
         </el-table-column>

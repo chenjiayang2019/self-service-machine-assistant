@@ -283,6 +283,7 @@ async function publishUpgrade() {
         :data="paged"
         row-key="deviceId"
         style="width: 100%"
+        scrollbar-always-on
         @selection-change="onSelectionChange"
       >
         <el-table-column type="selection" width="44" reserve-selection />

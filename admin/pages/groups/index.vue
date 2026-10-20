@@ -69,26 +69,27 @@
           :data="devices"
           size="small"
           stripe
+          scrollbar-always-on
           empty-text="该分组暂无设备，点右上「添加设备」开始"
         >
-          <el-table-column label="名称" min-width="130">
+          <el-table-column label="名称" min-width="110">
             <template #default="{ row }">
               <el-tag v-if="row.deletedAt" size="small" type="info" effect="plain" style="margin-right: 6px;">已删除</el-tag>
               {{ row.deviceName || row.deviceId }}
             </template>
           </el-table-column>
-          <el-table-column prop="deviceId" label="设备 ID" min-width="220" show-overflow-tooltip />
-          <el-table-column label="版本" width="90">
+          <el-table-column prop="deviceId" label="设备 ID" min-width="180" show-overflow-tooltip />
+          <el-table-column label="版本" width="75">
             <template #default="{ row }">{{ row.appVersion || '-' }}</template>
           </el-table-column>
-          <el-table-column label="状态" width="90">
+          <el-table-column label="状态" width="75">
             <template #default="{ row }">
               <el-tag size="small" :type="row.online ? 'success' : 'info'" effect="plain">
                 {{ row.online ? '在线' : '离线' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="所属分组" min-width="160">
+          <el-table-column label="所属分组" min-width="120">
             <template #default="{ row }">
               <el-tag
                 v-for="gname in row.groups ?? []"
@@ -100,12 +101,12 @@
               <span v-if="!(row.groups ?? []).length" class="muted">-</span>
             </template>
           </el-table-column>
-          <el-table-column label="最近上报" width="170">
+          <el-table-column label="最近上报" width="140">
             <template #default="{ row }">
               <span class="muted">{{ fmtTime(row.lastSeen) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="150" align="right">
+          <el-table-column label="操作" width="140" align="right">
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="goDetail(row)">详情</el-button>
               <el-popconfirm

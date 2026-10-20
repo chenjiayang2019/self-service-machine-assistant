@@ -109,7 +109,7 @@ async function doClear() {
         <el-input v-model="filters.keyword" placeholder="搜索 动作/目标/路径/IP" clearable style="width: 260px;" />
       </div>
 
-      <el-table :data="items" size="small" stripe v-loading="loading" empty-text="暂无操作日志">
+      <el-table :data="items" size="small" stripe v-loading="loading" scrollbar-always-on empty-text="暂无操作日志">
         <el-table-column label="时间" width="170">
           <template #default="{ row }"><span class="muted">{{ fmtTime(row.ts) }}</span></template>
         </el-table-column>

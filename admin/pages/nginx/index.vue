@@ -132,7 +132,7 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
           <span class="muted">仅当终端开启了前端服务插件（plugin.nginx.enabled）时任务才会执行</span>
         </div>
       </template>
-      <el-table :data="devices" size="small" stripe empty-text="暂无终端上报前端服务状态">
+      <el-table :data="devices" size="small" stripe scrollbar-always-on empty-text="暂无终端上报前端服务状态">
         <el-table-column label="设备" min-width="220">
           <template #default="{ row }"><span class="mono">{{ row.deviceId }}</span></template>
         </el-table-column>
