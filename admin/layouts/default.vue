@@ -301,29 +301,31 @@
 <script setup lang="ts">
 const route = useRoute()
 
-const titles: Record<string, string> = {
-  '/': '概览',
-  '/devices': '设备台账',
-  '/upgrade': '程序管理',
-  '/nginx': '前端管理',
-  '/system': '系统管理',
-  '/config': '终端配置',
-  '/oplog': '操作日志',
-  '/logs': '运行日志'
-}
+// 页面标题：**一条规则表**同时供精确匹配与子路径回退使用。
+// 曾经是「titles 字典 + 一长串 if (path.startsWith(...)) 兜底」，两边各写一遍，
+// /groups 只加了菜单没加标题 → 设备分组页顶栏、面包屑、页签全显示成「概览」，
+// 且和首页撞出两个都叫「概览」的页签。改成规则表后不再有第二处要同步。
+const TITLE_RULES: ReadonlyArray<readonly [prefix: string, title: string]> = [
+  ['/devices/', '设备详情'], // 必须排在 /devices 之前
+  ['/devices', '设备台账'],
+  ['/groups', '设备分组'],
+  ['/upgrade', '程序管理'],
+  ['/nginx', '前端管理'],
+  ['/system', '系统管理'],
+  ['/config', '终端配置'],
+  ['/oplog', '操作日志'],
+  ['/logs', '运行日志']
+]
 
 const pageTitle = computed(() => {
   const path = route.path
-  if (titles[path]) return titles[path]
-  if (path.startsWith('/devices/')) return '设备详情'
-  if (path.startsWith('/devices')) return '设备台账'
-  if (path.startsWith('/upgrade')) return '程序管理'
-  if (path.startsWith('/nginx')) return '前端管理'
-  if (path.startsWith('/system')) return '系统管理'
-  if (path.startsWith('/config')) return '终端配置'
-  if (path.startsWith('/oplog')) return '操作日志'
-  if (path.startsWith('/logs')) return '运行日志'
-  return '概览'
+  if (path === '/') return '概览'
+  // '/' 以外的规则：以 '/' 结尾的按前缀命中（/devices/ → 详情页），
+  // 其余要求「整段相等」或「后接 /」，避免 /logs 吃掉 /logs-xxx
+  const hit = TITLE_RULES.find(([prefix]) =>
+    prefix.endsWith('/') ? path.startsWith(prefix) : path === prefix || path.startsWith(`${prefix}/`)
+  )
+  return hit?.[1] ?? '概览'
 })
 
 // ---------- 多页签（导航 tab） ----------

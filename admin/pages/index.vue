@@ -62,7 +62,7 @@ const moduleLabel = (m: any) => {
         </el-table-column>
         <el-table-column label="设备 ID" min-width="220">
           <template #default="{ row }">
-            <el-link type="primary" :underline="false" @click="navigateTo(`/devices/${row.deviceId}`)">
+            <el-link type="primary" underline="never" @click="navigateTo(`/devices/${row.deviceId}`)">
               {{ row.deviceId }}
             </el-link>
           </template>

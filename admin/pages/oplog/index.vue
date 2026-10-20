@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ keepalive: true, help: '记录后台管理系统上的<strong>所有写操作</strong>（下发配置 / 发布升级 / 下发命令 / 修改设备分组等）与鉴权失败事件，用于事后追溯。请求体不落库，仅记录动作、目标、结果、来源 IP 与耗时。' })
+definePageMeta({ keepalive: true, help: '记录后台管理系统上的「所有写操作」（下发配置 / 发布升级 / 下发命令 / 修改设备分组等）与鉴权失败事件，用于事后追溯。请求体不落库，仅记录动作、目标、结果、来源 IP 与耗时。' })
 useHead({ title: '操作日志 - 自助机后台管理系统' })
 
 const { $api } = useNuxtApp()

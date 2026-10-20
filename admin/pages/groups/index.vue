@@ -173,6 +173,12 @@
 
 <script setup lang="ts">
 useHead({ title: '设备分组' })
+// 和其他一级页保持一致：keepalive 让「切走再回来」保留当前分组、搜索词与滚动位置，
+// 而不是每次回到「默认选中第一个分组」的状态。
+definePageMeta({
+  keepalive: true,
+  help: '分组只做逻辑归属：一台设备可属于多个分组，删除分组为软删、设备记录永不删除。这里改分组等价于设备详情页改分组（会同步主分组）。'
+})
 
 const { notify } = useToast()
 // 显式取注入了鉴权头的 api 函数：新页面在部分构建下拿不到 $api 的自动导入（曾导致 500）
