@@ -64,3 +64,5 @@
 - `.bat` 纯 ASCII+CRLF；中文首行 `chcp 65001 >nul` 且存 UTF-8。调系统工具用绝对路径（`%SystemRoot%\System32\`）。
 - 别用 `>nul` 吞失败 xcopy 不查 errorlevel（已两次静默部署旧版）；`build_run.bat` 拷贝前先 taskkill 旧 ThisDLL.exe。
 - **命令行的文本读写命令改中文源文件会变 mojibake/截断** —— 一律用 Edit/Write 工具或 git checkout 还原重做。
+- 推送会触发 `.git/hooks/pre-push` → `scripts/verify.sh --fast`：棘轮（原生 confirm / useToast 出口 / 原生标签选择器）
+  挂了就推不上去，别想着 `--no-verify`（`install-hooks.sh` 就是为这个装的）。
