@@ -229,102 +229,103 @@ async function dispatchAll() {
 
 <template>
   <div>
-    <div class="card">
-      <h2>终端配置</h2>
-      <div class="toolbar">
-        <label class="muted">下发对象</label>
-        <select v-model="scope">
-          <option value="global">全局默认值（所有终端）</option>
-          <option value="device">按设备覆盖</option>
-        </select>
-        <select v-if="scope === 'device'" v-model="selectedDevice">
-          <option value="">请选择设备</option>
-          <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">
-            {{ d.deviceName || d.deviceId }}
-          </option>
-        </select>
-        <span class="badge info">配置版本 v{{ version }}</span>
-        <span class="spacer" />
-        <button
-          class="btn"
-          :disabled="batchBusy || (scope === 'device' && !selectedDevice)"
-          @click="dispatchAll"
-        >
-          {{ batchBusy ? '下发中...' : '总的下发' }}
-        </button>
-        <button class="btn ghost" @click="refreshConfig()">刷新</button>
-      </div>
-
-      <p class="muted" style="margin-top: -6px">
-        {{
-          scope === 'global'
-            ? '下发到全局默认值，所有终端生效；未下发的项由终端使用本地配置。任一配置项增/改/删后版本号自增，终端据此重新拉取。'
-            : '覆盖项仅对该设备生效，优先于全局默认值；取消覆盖后回落全局值（若有）或终端本地配置。'
-        }}
-      </p>
-
-      <p class="muted" style="margin-top: -6px">
-        <strong>总的下发</strong>：把本表单里<strong>已填/已选</strong>的项一次性提交（单次请求，配置版本只 +1）；
-        显示「未设置」的项不参与、保持原状。需要把字符串项<strong>强制清空</strong>时，请用该行的「下发」。
-      </p>
-
-      <div v-if="scope === 'device' && !selectedDevice" class="empty">请选择设备后设置覆盖项</div>
-      <template v-else>
-        <div v-for="group in groups" :key="group">
-          <h3 class="group-title">{{ group }}</h3>
-          <div v-for="spec in keysOfGroup(group)" :key="spec.key" class="cfg-row">
-            <div class="cfg-label">
-              <span>{{ spec.label }}</span>
-              <code class="mono muted">{{ spec.key }}</code>
-              <span v-if="spec.hint" class="cfg-hint">{{ spec.hint }}</span>
-            </div>
-            <div class="cfg-input">
-              <select v-if="spec.type === 'bool'" v-model="activeDraft[spec.key]">
-                <option value="">未设置</option>
-                <option :value="true">开启</option>
-                <option :value="false">关闭</option>
-              </select>
-              <input
-                v-else-if="spec.type === 'int'"
-                v-model="activeDraft[spec.key]"
-                type="number"
-                :min="spec.min"
-                :max="spec.max"
-              />
-              <input v-else v-model="activeDraft[spec.key]" type="text" :maxlength="spec.maxLength" />
-              <span v-if="spec.type === 'int'" class="muted range">范围 {{ spec.min }}~{{ spec.max }}</span>
-            </div>
-            <div class="cfg-state">
-              <span class="badge" :class="activeSet(spec.key) ? 'ok' : 'off'">
-                {{
-                  scope === 'global'
-                    ? (activeSet(spec.key) ? '已下发' : '未下发')
-                    : (activeSet(spec.key) ? '已覆盖' : '未覆盖')
-                }}
-              </span>
-              <span v-if="scope === 'device'" class="muted">
-                全局：{{ hasGlobal(spec.key) ? globalConfig[spec.key] : '未下发（走本地）' }}
-              </span>
-              <span v-if="isWarnValue(spec, activeDraft[spec.key])" class="badge warn">该端口与主程序冲突</span>
-            </div>
-            <div class="cfg-actions">
-              <button
-                class="btn ghost small"
-                :disabled="busy === spec.key || !rowDispatchable(spec)"
-                @click="saveActive(spec)"
-              >
-                {{ scope === 'global' ? '下发' : '覆盖' }}
-              </button>
-              <button class="btn ghost small" :disabled="busy === spec.key || !activeSet(spec.key)" @click="resetActive(spec)">
-                {{ scope === 'global' ? '回退本地' : '取消覆盖' }}
-              </button>
-            </div>
-          </div>
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-head">
+          <span>终端配置</span>
+          <span style="flex: 1"></span>
+          <el-select v-model="scope" style="width: 210px;">
+            <el-option value="global" label="全局默认值（所有终端）" />
+            <el-option value="device" label="按设备覆盖" />
+          </el-select>
+          <el-select v-if="scope === 'device'" v-model="selectedDevice" filterable placeholder="请选择设备" style="width: 260px;">
+            <el-option v-for="d in devices" :key="d.deviceId" :value="d.deviceId" :label="d.deviceName || d.deviceId" />
+          </el-select>
+          <el-tag size="small" effect="plain" type="primary">配置版本 v{{ version }}</el-tag>
+          <el-button type="primary" :loading="batchBusy" :disabled="scope === 'device' && !selectedDevice" @click="dispatchAll">
+            {{ batchBusy ? '下发中…' : '总的下发' }}
+          </el-button>
+          <el-button @click="refreshConfig()">刷新</el-button>
         </div>
       </template>
-    </div>
 
-    <AppToast :text="toast.text" :ok="toast.ok" />
+      <el-alert type="info" :closable="false" show-icon style="margin-bottom: 12px;">
+        <template #title>
+          {{ scope === 'global'
+            ? '下发到全局默认值，所有终端生效；未下发的项由终端使用本地配置。任一配置项增/改/删后版本号自增，终端据此重新拉取。'
+            : '覆盖项仅对该设备生效，优先于全局默认值；取消覆盖后回落全局值（若有）或终端本地配置。' }}
+        </template>
+        <div style="font-size: 12px; margin-top: 4px;">
+          <strong>总的下发</strong>：把本表单里<strong>已填/已选</strong>的项一次性提交（单次请求，配置版本只 +1）；
+          显示「未设置」的项不参与、保持原状。需要把字符串项<strong>强制清空</strong>时，请用该行的按钮。
+        </div>
+      </el-alert>
+
+      <el-empty v-if="scope === 'device' && !selectedDevice" description="请选择设备后设置覆盖项" :image-size="80" />
+      <template v-else>
+        <div v-for="group in groups" :key="group">
+          <div class="group-title">{{ group }}</div>
+          <el-table :data="keysOfGroup(group)" size="small">
+            <el-table-column label="配置项" min-width="250">
+              <template #default="{ row: spec }">
+                <div class="cfg-label">
+                  <span>{{ spec.label }}</span>
+                  <code class="mono muted">{{ spec.key }}</code>
+                  <div v-if="spec.hint" class="cfg-hint">{{ spec.hint }}</div>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="值" min-width="250">
+              <template #default="{ row: spec }">
+                <el-select v-if="spec.type === 'bool'" v-model="activeDraft[spec.key]" style="width: 150px;">
+                  <el-option value="" label="未设置" />
+                  <el-option :value="true" label="开启" />
+                  <el-option :value="false" label="关闭" />
+                </el-select>
+                <el-input
+                  v-else
+                  v-model="activeDraft[spec.key]"
+                  :type="spec.type === 'int' ? 'number' : 'text'"
+                  :maxlength="spec.type === 'int' ? undefined : spec.maxLength"
+                  style="width: 170px;"
+                />
+                <span v-if="spec.type === 'int'" class="muted range">范围 {{ spec.min }}~{{ spec.max }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" min-width="210">
+              <template #default="{ row: spec }">
+                <el-tag size="small" effect="plain" :type="activeSet(spec.key) ? 'success' : 'info'">
+                  {{ scope === 'global'
+                    ? (activeSet(spec.key) ? '已下发' : '未下发')
+                    : (activeSet(spec.key) ? '已覆盖' : '未覆盖') }}
+                </el-tag>
+                <span v-if="scope === 'device'" class="muted" style="margin-left: 8px; font-size: 12px;">
+                  全局：{{ hasGlobal(spec.key) ? globalConfig[spec.key] : '未下发（走本地）' }}
+                </span>
+                <el-tag v-if="isWarnValue(spec, activeDraft[spec.key])" size="small" type="warning" effect="plain" style="margin-left: 8px;">
+                  该端口与主程序冲突
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="200" align="right">
+              <template #default="{ row: spec }">
+                <el-button
+                  size="small"
+                  :loading="busy === spec.key"
+                  :disabled="!rowDispatchable(spec)"
+                  @click="saveActive(spec)"
+                >{{ scope === 'global' ? '下发' : '覆盖' }}</el-button>
+                <el-button
+                  size="small"
+                  :disabled="busy === spec.key || !activeSet(spec.key)"
+                  @click="resetActive(spec)"
+                >{{ scope === 'global' ? '回退本地' : '取消覆盖' }}</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </template>
+    </el-card>
   </div>
 </template>
 
@@ -375,4 +376,7 @@ async function dispatchAll() {
 .range {
   font-size: 12px;
 }
+</style>
+<style scoped>
+.card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 </style>
