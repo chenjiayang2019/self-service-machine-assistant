@@ -14,6 +14,14 @@
   **别改回「每页渲染 toast 组件」**——迁移时删了各页 `<AppToast>` 却留着 notify，12 个页面提示全静默丢了。
 - **禁用原生 window.confirm/prompt/alert**：用 `composables/useConfirm.ts`（ElMessageBox）。verify.sh 有这两条棘轮。
 - 任务状态值是 `active|success|cancelled`（**双 l**，以 store 为准）；页面筛选项写 `canceled` 会永远筛空。
+- **接口少字段是这类页面最常见的不报错 bug**：页面按 `row.groups` 渲染、接口只给了 `group`，
+  分组列就恒显示「-」。凡是「设备形状」的接口（`/devices`、`/system/status`、`/nginx/status`）
+  必须同时返回 `group`（主分组，兼容）与 `groups`（完整归属）。回归：`admin/scripts/test-admin-api.mjs`。
+- **表格列宽会静默吃列**：`el-table` 列宽合计 > 容器时，尾部列被 `fixed` 列压住，而横向滚动条
+  `el-scrollbar__bar` 默认只在 hover 才画 ⇒ 数据在、滚得到、没人知道。加列/改列宽后必须量
+  「表头列宽之和 vs `.el-table` 宽度」（1440 视口容器 = 1134）。长 ID 用单行省略 + `show-overflow-tooltip`。
+- 顶栏标题只有 `layouts/default.vue` 的 `TITLE_RULES` 一张表（前缀→标题）；加页面时**只改这里**，
+  别再写第二处 `startsWith` 兜底（`/groups` 就这样被漏成「概览」）。根路径必须特判 `path === '/'`。
 - 迁移踩坑：① 命令行文本命令改中文源文件会变乱码/截断，一律用 Edit/Write 工具；② Edit 替换"模板+样式"时 old_string 必须闭合到 `</style>`。
 
 ## 任务体系（2026-10-19 定稿）
