@@ -34,10 +34,12 @@
   --el-font-family: inherit;
 }
 
-/* workbench 风：去掉浮夸阴影 */
-.el-button,
-.el-input__wrapper,
-.el-select__wrapper {
+/* workbench 风：按钮去掉浮夸阴影。
+ * 注意：el-input / el-select 的「边框」不是 border，而是 EP 用 inset box-shadow 画的
+ * （`0 0 0 1px var(--el-border-color) inset`）。早先这里连它们一起 box-shadow: none，
+ * 结果工具条里的输入框/选择框全变成白底无框，跟卡片底色糊在一起（2026-10-20 修）。
+ * 只保留按钮的扁平化，输入类交给 EP 自己画边框（hover / focus 态也是同一套 box-shadow）。 */
+.el-button {
   box-shadow: none;
 }
 .el-card,
