@@ -1,4 +1,4 @@
-# 升级链路端到端测试（服务端 + 协议契约全验证）
+﻿# 升级链路端到端测试（服务端 + 协议契约全验证）
 # 用法：
 #   1) 先确保 admin 后台正在运行（见 install-admin-task.ps1 或 start-admin.cmd）
 #   2) powershell -ExecutionPolicy Bypass -File e2e-upgrade-test.ps1
