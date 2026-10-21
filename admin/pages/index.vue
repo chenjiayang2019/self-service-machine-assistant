@@ -60,9 +60,15 @@ const moduleLabel = (m: any) => {
         <el-table-column label="名称" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">{{ deviceLabel(row) }}</template>
         </el-table-column>
-        <el-table-column label="设备 ID" min-width="220">
+        <el-table-column label="设备 ID" min-width="220" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-link type="primary" underline="never" @click="navigateTo(`/devices/${row.deviceId}`)">
+            <el-link
+              class="id-link"
+              type="primary"
+              underline="never"
+              :title="row.deviceId"
+              @click="navigateTo(`/devices/${row.deviceId}`)"
+            >
               {{ row.deviceId }}
             </el-link>
           </template>
@@ -109,6 +115,20 @@ const moduleLabel = (m: any) => {
 .stat-num { font-size: 26px; font-weight: 700; line-height: 1.2; }
 .stat-label { margin-top: 4px; font-size: 13px; color: var(--muted, #94a3b8); }
 .card-head { display: flex; align-items: center; }
+/*
+ * 38 位设备 ID 在 220px 列里放不下。show-overflow-tooltip 只给 td 里的 .cell 上了
+ * nowrap + ellipsis，可文字真正所在的盒子是 el-link 内部的 .el-link__inner
+ * （EP 默认是 inline-flex 的原子盒），省略号画不出来 —— 表现为「尾巴几位被硬切掉，
+ * 既没省略号也没提示」。这里把链接改成块级、内部 .el-link__inner 改成会截断的块，
+ * 全量 ID 交给 show-overflow-tooltip 的悬停提示。
+ */
+.id-link { display: block; }
+.id-link :deep(.el-link__inner) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .mono { font-family: ui-monospace, monospace; font-size: 12px; }
 .muted { color: var(--muted, #94a3b8); }
 </style>

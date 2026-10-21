@@ -98,6 +98,7 @@
           :key="t.path"
           class="tabbar-item"
           :class="{ active: isActiveTab(t) }"
+          :title="t.title"
           @click="goTab(t)"
         >
           <span class="tabbar-text">{{ t.title }}</span>
@@ -222,6 +223,8 @@
   max-width: 168px;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* 必须单行：设备详情这类带 ID 的长标题否则会折成两行把页签栏撑高 */
+  white-space: nowrap;
 }
 .tabbar-close {
   display: inline-flex;
@@ -330,6 +333,18 @@ function titleFor(path: string): string {
 
 const pageTitle = computed(() => titleFor(route.path))
 
+/** 页签标题：设备详情按台区分。否则开两台设备的详情，页签全叫「设备详情」，根本不知道点哪个。 */
+function tabTitle(path: string): string {
+  const base = titleFor(path)
+  const m = /^\/devices\/([^/]+)$/.exec(path)
+  if (!m) return base
+  let id = m[1]
+  try {
+    id = decodeURIComponent(id)
+  } catch { /* 非法转义原样显示 */ }
+  return `${base} · ${id}`
+}
+
 // ---------- 多页签（导航 tab） ----------
 interface AdminTab { path: string, title: string }
 
@@ -354,7 +369,7 @@ function readStoredTabs(): AdminTab[] {
       if (paths.includes(p)) continue
       paths.push(p)
     }
-    return paths.map(p => ({ path: p, title: titleFor(p) }))
+    return paths.map(p => ({ path: p, title: tabTitle(p) }))
   } catch {
     return [] // 隐私模式 / 手动改坏 JSON：当作没有恢复
   }
@@ -381,7 +396,7 @@ function tabKey(path: string): string {
 function syncTabs() {
   if (route.path.startsWith('/login')) return
   const key = tabKey(route.path)
-  const title = pageTitle.value
+  const title = tabTitle(route.path)
   const exist = tabs.value.find(t => t.path === key)
   if (exist) {
     exist.title = title

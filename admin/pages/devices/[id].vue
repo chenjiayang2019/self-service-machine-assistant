@@ -13,6 +13,19 @@ const { data, refresh } = await useFetch<any>(() => `/api/admin/devices/${device
 
 useHead({ title: '设备详情 - 自助机后台管理系统' })
 
+/**
+ * 系统资源一行文案。终端上报里这些字段可能整块缺失（老版本终端、或只报了部分模块），
+ * 缺哪个就显示「-」；运行时长尤其不能兜底成 0，否则「从没上报过」会被读成「刚重启过」。
+ */
+const sysSummary = computed(() => {
+  const s = data.value?.data?.latest?.system
+  if (!s) return '-'
+  const pct = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? `${v}%` : '-')
+  const disk = typeof s.diskFreeGB === 'number' && Number.isFinite(s.diskFreeGB) ? `${s.diskFreeGB}GB` : '-'
+  const up = typeof s.uptimeSec === 'number' && s.uptimeSec > 0 ? `${Math.round(s.uptimeSec / 3600)}h` : '-'
+  return `CPU ${pct(s.cpuUsage)} · 内存 ${pct(s.memUsage)} · 磁盘剩余 ${disk} · 运行 ${up}`
+})
+
 const { notify } = useToast()
 const errText = (err: any, fallback: string) => err?.data?.message ?? err?.message ?? fallback
 
@@ -102,12 +115,7 @@ onMounted(() => loadHistory(1))
         </el-descriptions-item>
         <el-descriptions-item label="上报条数">{{ data.data.reportCount }}</el-descriptions-item>
         <el-descriptions-item v-if="data.data.latest?.system" label="系统资源">
-          <span class="muted">
-            CPU {{ data.data.latest.system.cpuUsage ?? '-' }}% ·
-            内存 {{ data.data.latest.system.memUsage ?? '-' }}% ·
-            磁盘剩余 {{ data.data.latest.system.diskFreeGB ?? '-' }}GB ·
-            运行 {{ Math.round((data.data.latest.system.uptimeSec ?? 0) / 3600) }}h
-          </span>
+          <span class="muted">{{ sysSummary }}</span>
         </el-descriptions-item>
         <el-descriptions-item v-if="data.data.latest?.modules?.length" label="模块状态" :span="2">
           <el-tag
