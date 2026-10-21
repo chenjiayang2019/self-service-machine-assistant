@@ -20,9 +20,13 @@ export default defineNuxtConfig({
   },
   // Element Plus 必须 inline：Nitro 默认把依赖外部化，运行时 ESM 产物 import '@popperjs/core'
   // 的具名导出会失败（"Named export 'placements' not found / CommonJS module"），整站 500。
+  // 注意：externals 是 Nitro 真实支持的配置，但 Nuxt 的 resolved 配置类型
+  // （ResolveNuxtNitroConfig<NitroConfigFallback>）漏掉了它，tsc 会误报
+  // "does not exist in type ... NitroConfigFallback"。运行时由 Nitro 直接读取，不受影响。
+  // 故对 nitro 整块做 as any 以绕开这条类型包装缺漏；externals.inline 仍是真实生效配置。
   nitro: {
     externals: {
       inline: ['element-plus', '@popperjs/core']
     }
-  }
+  } as Record<string, unknown>,
 })
