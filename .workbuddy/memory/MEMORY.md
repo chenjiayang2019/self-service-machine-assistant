@@ -20,6 +20,9 @@
 - **表格列宽会静默吃列**：`el-table` 列宽合计 > 容器时，尾部列被 `fixed` 列压住，而横向滚动条
   `el-scrollbar__bar` 默认只在 hover 才画 ⇒ 数据在、滚得到、没人知道。加列/改列宽后必须量
   「表头列宽之和 vs `.el-table` 宽度」（1440 视口容器 = 1134）。长 ID 用单行省略 + `show-overflow-tooltip`。
+- **`show-overflow-tooltip` 对 `el-link` 里的文字无效**：文字实际在 `.el-link__inner`（EP 默认 inline-flex
+  原子盒），`text-overflow` 不作用于原子盒内部 ⇒ 尾巴被硬切且无提示。要让 `.el-link__inner` 变成会截断的块，
+  并补原生 `:title`（内部一截断，cell 不再溢出，EP 就不会弹 tooltip 了）。
 - 顶栏标题只有 `layouts/default.vue` 的 `TITLE_RULES` 一张表（前缀→标题）；加页面时**只改这里**，
   别再写第二处 `startsWith` 兜底（`/groups` 就这样被漏成「概览」）。根路径必须特判 `path === '/'`。
   页签恢复也走同一张表（`titleFor()`），**不要信 sessionStorage 里存的 title**。
