@@ -89,8 +89,7 @@
 - **持久化正确解法**：agent 拉起子进程（含 Start-Process）在调用结束被回收 ⇒ 用 PowerShell `Register-ScheduledTask`+`Start-ScheduledTask`（任务由 Schedule 服务托管，非 agent 子进程，跨调用存活）。管理员终端：`Restart-Service Schedule` 后 `Start-ScheduledTask SSM-Admin2`。用户本机双击 `publish\ThisDLL.exe` 即常驻；后台 `admin\start-admin.cmd` 起集群。
 
 ## 空闲检测（2026-10-22 重做，别再退回消息过滤器）
-- 现场症状：任务日志 `等待空闲（当前已空闲 0 分钟 < 阈值 N）` 分钟数**恒定 0**、任务永不执行。
-- **不要用 `IMessageFilter` 当空闲判据**：主界面是 WebView2，输入由 `msedgewebview2.exe` 子进程处理、
+- 现场症状：任务日志 `等待空闲（当前已空闲 0 分钟 < 阈值 N）` 分钟数**恒定 0**、任务永不执行。- **不要用 `IMessageFilter` 当空闲判据**：主界面是 WebView2，输入由 `msedgewebview2.exe` 子进程处理、
   宿主收不到；且 Chromium 为 hover 效果会**周期性回放 `WM_MOUSEMOVE`**，鼠标静止也刷新「最后输入」。
 - 正确判据：`GetLastInputInfo`（会话级硬件输入），实现见 `src/Core/Services/IdleTracker.cs` +
   纯逻辑 `IdleLogic.cs`（可单测，15 个用例）。
@@ -105,6 +104,12 @@
   `CheckAndProcessAsync` 返回 true → RunLoop 把间隔置 0 **立刻重跑一轮**（重新拉任务 + 重走已失败/已完成守卫），
   延迟 30s→2s、后台压力不变。**不要改 `IPluginContext` 接口**——现场旧插件 DLL 混用会 TypeLoadException。
 - 等待日志已节流（同任务首次 + 每 5 分钟），别退回每周期一条。
+- **system / nginx 两个 TaskService 共用 `src/PluginAbstractions/IdleGatedTaskService.cs`**：
+  检测循环、空闲门控（`IdleGateResult.Execute/Rerun/Cancelled`）、等待文案与日志节流都在基类里，
+  两个插件只实现抽象成员 + `OnFirstLoopAsync` 首轮钩子。
+  **别再各自写一份循环**（复制两份必然漂移：rerun 语义、节流阈值、异常退避只要一边漏改就出时序 bug）。
+  基类依赖用 `InitIdleGate(...)` 注入（**基类构造函数不能引用 this**，传 lambda 会 CS0027）。
+  回归：`tests/ThisDLL.Tests/IdleGatedTaskServiceTests.cs`（9 个用例）。
 - 等待期间的状态文案靠 `WaitUntilAsync` 的 `onProgress`（默认 30 秒）刷新，
   否则「已空闲 X 分钟」会停在进入等待那一刻；回调异常必须被吞掉，不得影响等待。
 
