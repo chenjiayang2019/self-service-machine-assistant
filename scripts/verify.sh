@@ -42,7 +42,7 @@ fi
 
 # ---------------------------------------------------------------- 1. 源码覆盖
 echo ""
-echo "[1/6] 源码覆盖审计：有没有被 .gitignore 静默吞掉的源码"
+echo "[1/7] 源码覆盖审计：有没有被 .gitignore 静默吞掉的源码"
 
 IGNORED_SRC=$(git ls-files --others --ignored --exclude-standard -- src plugins tools 2>/dev/null \
   | grep -E '\.cs$' | grep -vE '/(obj|bin)/' || true)
@@ -65,7 +65,7 @@ fi
 
 # ---------------------------------------------------------------- 2. 密钥与数据
 echo ""
-echo "[2/6] 凭据与运行期数据审计：不该入库的文件有没有被跟踪"
+echo "[2/7] 凭据与运行期数据审计：不该入库的文件有没有被跟踪"
 
 SENSITIVE=$(git ls-files 2>/dev/null | grep -E '(\.db$|\.db-wal$|\.db-shm$|^admin/data/|\.pfx$|\.snk$|(^|/)id_rsa)' || true)
 if [ -n "$SENSITIVE" ]; then
@@ -84,7 +84,7 @@ fi
 
 # ---------------------------------------------------------------- 3. 静默异常棘轮
 echo ""
-echo "[3/6] 静默异常棘轮：catch { } 只许降不许升"
+echo "[3/7] 静默异常棘轮：catch { } 只许降不许升"
 
 # 基线：2026-10-18 治理后剩余 60 处，全部位于「释放 / 取消 / 尽力而为」路径。
 # 控制路径（网络、IO、插件探测、任务执行）禁止静默吞异常 —— 无人值守终端上「功能悄悄失效」
@@ -159,11 +159,11 @@ else
 fi
 
 if [ "$FAST" -eq 1 ]; then
-  echo "[4/6] 终端构建：--fast 模式跳过"
-  echo "[5/6] 单元测试：--fast 模式跳过"
-  echo "[6/6] 控制中心构建：--fast 模式跳过"
+  echo "[4/7] 终端构建：--fast 模式跳过"
+  echo "[5/7] 单元测试：--fast 模式跳过"
+  echo "[6/7] 控制中心构建：--fast 模式跳过"
 else
-  echo "[4/6] 终端构建（dotnet build -c Release）"
+  echo "[4/7] 终端构建（dotnet build -c Release）"
   if ! command -v dotnet >/dev/null 2>&1; then
     fail "未找到 dotnet，无法构建（跳过时无法发现编译错误）"
   else
@@ -177,7 +177,7 @@ else
 
   # ------------------------------------------------------------- 5. 单元测试
   echo ""
-  echo "[5/6] 单元测试（schema 契约 / 下发覆盖不变量 / 数据库迁移）"
+  echo "[5/7] 单元测试（schema 契约 / 下发覆盖不变量 / 数据库迁移）"
   if [ ! -f tests/ThisDLL.Tests/obj/project.assets.json ]; then
     warn "测试工程未还原，跳过（先 dotnet restore tests/ThisDLL.Tests/ThisDLL.Tests.csproj）"
   else
@@ -239,7 +239,7 @@ else
 
   # ------------------------------------------------------------- 6. 控制中心
   echo ""
-  echo "[6/6] 控制中心构建（nuxt build）"
+  echo "[6/7] 控制中心构建（nuxt build）"
   if [ "$SKIP_ADMIN" -eq 1 ]; then
     warn "按 --no-admin 跳过"
   elif [ ! -d admin/node_modules ]; then
@@ -260,6 +260,23 @@ else
     fi
   fi
 fi
+
+  # ------------------------------------------------------------- 7. UI 冒烟
+  echo ""
+  echo "[7/7] 控制中心 UI 冒烟（真实浏览器逐页打开；需 :3000 与浏览器，否则自动跳过）"
+  if [ "$SKIP_ADMIN" -eq 1 ]; then
+    warn "按 --no-admin 跳过"
+  elif ! command -v node >/dev/null 2>&1; then
+    warn "未找到 node，跳过 UI 冒烟"
+  else
+    OUT=$(node admin/scripts/smoke-admin.mjs 2>&1); SMOKE_CODE=$?
+    case $SMOKE_CODE in
+      0) pass "UI 冒烟：$(echo "$OUT" | tail -1)" ;;
+      2) warn "UI 冒烟跳过：$(echo "$OUT" | tail -1)" ;;
+      *) fail "UI 冒烟失败（页面渲染或交互被改坏）："
+         echo "$OUT" | tail -12 | sed 's/^/           /' ;;
+    esac
+  fi
 
 # ---------------------------------------------------------------- 汇总
 echo ""
