@@ -37,3 +37,40 @@ export const useConfirm = () => {
 
   return { confirm }
 }
+
+/**
+ * 二次令牌输入框（用于关机 / 系统重启这类不可逆操作）。
+ *
+ * 与 confirm 分开的原因：这里要拿到用户输入的内容而不只是 true/false。
+ * 返回 null 表示用户取消；返回字符串表示输入了（是否真的正确由**服务端**校验，
+ * 前端校验只负责挡住空值，别在这里假装自己做安全）。
+ */
+export const useConfirmToken = () => {
+  async function promptToken(
+    message: string,
+    title = '二次验证'
+  ): Promise<string | null> {
+    try {
+      const { value } = await ElMessageBox.prompt(
+        h('div', { style: 'white-space: pre-wrap; line-height: 1.65;' }, message),
+        title,
+        {
+          type: 'warning',
+          inputType: 'password',
+          inputPlaceholder: '请输入管理令牌',
+          confirmButtonText: '验证并下发',
+          cancelButtonText: '取消',
+          closeOnClickModal: false,
+          closeOnPressEscape: true,
+          inputValidator: (v: string) => (v && v.trim() ? true : '请输入管理令牌')
+        }
+      )
+      return (value ?? '').trim() || null
+    } catch {
+      // 取消 / 关闭 / ESC
+      return null
+    }
+  }
+
+  return { promptToken }
+}

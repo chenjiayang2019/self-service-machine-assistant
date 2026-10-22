@@ -23,6 +23,8 @@ const sysBadge = (s: any) => {
   if (s.phase === 'failed') return { type: 'danger' as const, text: '执行失败' }
   if (s.phase === 'executing') return { type: 'warning' as const, text: '执行中' }
   if (s.phase === 'waiting') return { type: 'warning' as const, text: '等待空闲' }
+  // 关机/系统重启已进入右下角倒计时，现场可取消：单独提示，别让它显示成普通「执行中」
+  if (s.phase === 'confirming') return { type: 'danger' as const, text: '现场确认中' }
   return { type: 'success' as const, text: '在线' }
 }
 

@@ -17,6 +17,7 @@
           </el-radio-group>
           <div class="muted hint">
             {{ actionHint }}
+            <span v-if="form.action !== 'restart-program'" class="danger-hint">· 需二次输入管理令牌</span>
           </div>
         </el-form-item>
 
@@ -78,7 +79,7 @@ definePageMeta({
 })
 
 const { notify } = useToast()
-const { confirm } = useConfirm()
+const { promptToken } = useConfirmToken()
 const api = (useNuxtApp() as any).$api as any
 
 const ACTIONS = {
@@ -123,14 +124,22 @@ async function submit() {
         ? `${form.deviceIds.length} 台指定终端`
         : `${form.groups.length} 个分组`
 
-  // reboot / shutdown 不可逆，必须二次确认
+  // reboot / shutdown 不可逆：只弹**一个**令牌框。
+  // 早先这里是「危险确认 + 令牌输入」两道，纯属让人多按一次——
+  // 输入管理令牌本身就是最强的确认动作，警告信息合并进弹窗说明即可。
+  const headers: Record<string, string> = {}
   if (form.action === 'reboot' || form.action === 'shutdown') {
-    const ok = await confirm(
-      `确定要对${scopeText}下发「${label}」吗？\n\n该操作不可撤销，执行期间业务会中断。`,
-      '危险操作确认',
-      { type: 'error', confirmText: '确定下发' }
+    // 前端弹窗只是交互引导，真正的校验在服务端（绕过它直接调接口同样 403）
+    const token = await promptToken(
+      `即将对${scopeText}下发「${label}」。\n\n该操作不可撤销，执行期间业务会中断。\n` +
+      (form.action === 'shutdown'
+        ? '关机后终端不会自动开机，需现场或带外方式恢复。\n'
+        : '终端会在重启完成后自动拉起自助机程序。\n') +
+      '请输入管理令牌确认。',
+      '二次验证 · 管理令牌'
     )
-    if (!ok) return
+    if (!token) return
+    headers['X-Confirm-Token'] = token
   }
 
   busy.value = true
@@ -139,7 +148,7 @@ async function submit() {
     if (form.scopeType === 'deviceIds') payload.deviceIds = form.deviceIds
     if (form.scopeType === 'groups') payload.groups = form.groups
 
-    const r: any = await api('/api/admin/system/publish-command', { method: 'POST', body: payload })
+    const r: any = await api('/api/admin/system/publish-command', { method: 'POST', body: payload, headers })
     if (r.code !== 0) throw new Error(r.message || '下发失败')
     notify(`已向${scopeText}下发「${label}」，终端空闲时执行`)
     navigateTo('/system')
@@ -161,6 +170,7 @@ async function submit() {
 .pub-form :deep(.el-form-item.full) { grid-column: 1 / -1; }
 
 .hint { font-size: 12px; margin-top: 6px; line-height: 1.5; }
+.danger-hint { color: #dc2626; font-weight: 600; }
 .foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
 .muted { color: var(--muted, #94a3b8); }
 </style>
