@@ -48,6 +48,10 @@ namespace ThisDLL.Plugin.Nginx
         private string _message = "";
         private string _currentTaskId;
 
+        // 等待空闲日志的节流状态（仅循环线程访问，无需加锁）
+        private DateTime _lastWaitLogAt = DateTime.MinValue;
+        private string _lastWaitLogTaskId;
+
         public NginxTaskService(NginxConfig config, IPluginLogger logger, IPluginContext ctx, NginxManager nginxManager)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -107,6 +111,7 @@ namespace ThisDLL.Plugin.Nginx
                     // 每轮重新读取私有配置：settings.html 保存后无需重启即可生效
                     ReloadConfig();
 
+                    var rerunNow = false;
                     if (_config.Enabled)
                     {
                         // 首次进入启用态即拉起 nginx 并立即检查一次任务（不等一个完整周期）
@@ -126,14 +131,15 @@ namespace ThisDLL.Plugin.Nginx
                             }
                         }
 
-                        await CheckAndProcessAsync(token);
+                        rerunNow = await CheckAndProcessAsync(token);
                     }
                     else
                     {
                         SetState("idle", "插件未启用");
                     }
 
-                    var intervalMs = Math.Max(5, _config.CheckIntervalSec) * 1000;
+                    // rerunNow：空闲刚达标，立即重跑一轮（重新拉任务 + 完整校验），不再等一个检测周期
+                    var intervalMs = rerunNow ? 0 : Math.Max(5, _config.CheckIntervalSec) * 1000;
                     await Task.Delay(intervalMs, token);
                 }
                 catch (OperationCanceledException)
@@ -161,13 +167,13 @@ namespace ThisDLL.Plugin.Nginx
             }
         }
 
-        private async Task CheckAndProcessAsync(CancellationToken token)
+        private async Task<bool> CheckAndProcessAsync(CancellationToken token)
         {
             var baseUrl = _ctx.ServerBaseUrl;
             if (string.IsNullOrEmpty(baseUrl))
             {
                 SetState("idle", "未配置服务器地址");
-                return;
+                return false;
             }
 
             var deviceId = _ctx.DeviceId;
@@ -175,7 +181,7 @@ namespace ThisDLL.Plugin.Nginx
             if (task == null)
             {
                 SetState("idle", "无待执行任务");
-                return;
+                return false;
             }
 
             // 已处理过的任务不再重复执行：失败任务等待后台取消或重新发布；
@@ -185,13 +191,13 @@ namespace ThisDLL.Plugin.Nginx
                 if (_failedTasks.Contains(task.Id))
                 {
                     SetState("failed", $"任务 {task.Id} 已失败，等待后台处理", task.Id);
-                    return;
+                    return false;
                 }
                 if (_completedTasks.IsCompleted(task.Id))
                 {
                     SetState("idle", $"任务 {task.Id} 已执行完成，跳过重复下发", task.Id);
                     _logger.Info($"[NginxTaskService] 任务 {task.Id} 已在本进程执行完成，跳过后台的重复下发（上报未到达时属预期）");
-                    return;
+                    return false;
                 }
             }
 
@@ -199,8 +205,17 @@ namespace ThisDLL.Plugin.Nginx
             if (!_ctx.IsUserIdle(_config.IdleMinutes))
             {
                 SetState("waiting", $"存在待执行任务 {task.Id}，等待自助机空闲（已空闲 {_ctx.IdleMinutesElapsed()} 分钟）", task.Id);
-                _logger.Info($"[NginxTaskService] 任务 {task.Id} 等待空闲（当前已空闲 {_ctx.IdleMinutesElapsed()} 分钟 < 阈值 {_config.IdleMinutes}）");
-                return;
+                LogWaitingThrottled(task.Id);
+
+                // 本地每 2 秒查一次空闲（纯本地判定、不发请求），达标立刻返回 true，
+                // 由外层立即重跑一轮：重新拉任务并重走上面「已失败 / 已完成」两道守卫，
+                // 避免执行「等待期间已被后台取消」的任务。
+                // onProgress 每 30 秒刷新一次状态文案，否则页面上的「已空闲 X 分钟」会停在进入等待那一刻。
+                return await IdleWait.WaitUntilAsync(
+                    () => _ctx.IsUserIdle(_config.IdleMinutes),
+                    token,
+                    onProgress: () => SetState("waiting",
+                        $"存在待执行任务 {task.Id}，等待自助机空闲（已空闲 {_ctx.IdleMinutesElapsed()} 分钟）", task.Id));
             }
 
             SetState("executing", $"开始执行任务 {task.Id}（{task.Type}）", task.Id);
@@ -222,6 +237,26 @@ namespace ThisDLL.Plugin.Nginx
                 _logger.Warning($"[NginxTaskService] 未知任务类型：{task.Type}");
                 SetState("idle", $"未知任务类型：{task.Type}");
             }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 等待空闲的日志节流：同一任务只在首次进入等待时、以及其后每 5 分钟打一条。
+        /// 原先是每个检测周期（30 秒）一条，无人值守一晚能刷出上千行，把真正有用的信息埋掉。
+        /// </summary>
+        private void LogWaitingThrottled(string taskId)
+        {
+            var now = DateTime.Now;
+            if (string.Equals(_lastWaitLogTaskId, taskId, StringComparison.Ordinal)
+                && (now - _lastWaitLogAt).TotalMinutes < 5)
+            {
+                return;
+            }
+
+            _lastWaitLogTaskId = taskId;
+            _lastWaitLogAt = now;
+            _logger.Info($"[NginxTaskService] 任务 {taskId} 等待空闲（当前已空闲 {_ctx.IdleMinutesElapsed()} 分钟 < 阈值 {_config.IdleMinutes}）");
         }
 
         private void MarkFailed(string taskId)

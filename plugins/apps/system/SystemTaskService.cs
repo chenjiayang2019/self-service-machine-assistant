@@ -50,6 +50,10 @@ namespace ThisDLL.Plugin.SysMgr
         private string _currentTaskId;
         private string _lastAction = "";
 
+        // 等待空闲日志的节流状态（仅循环线程访问，无需加锁）
+        private DateTime _lastWaitLogAt = DateTime.MinValue;
+        private string _lastWaitLogTaskId;
+
         /// <summary>
         /// 已执行任务的**持久化**记录。系统命令会让进程中断重启，进程内集合醒来就丢；
         /// 若执行结果上报又没到达控制中心，后台会继续下发同一任务 → 终端会反复重启/关机。
@@ -129,16 +133,18 @@ namespace ThisDLL.Plugin.SysMgr
                         ProcessPendingVerification();
                     }
 
+                    var rerunNow = false;
                     if (_config.Enabled)
                     {
-                        await CheckAndProcessAsync(token);
+                        rerunNow = await CheckAndProcessAsync(token);
                     }
                     else
                     {
                         SetState("idle", "插件未启用");
                     }
 
-                    var intervalMs = Math.Max(5, _config.CheckIntervalSec) * 1000;
+                    // 空闲刚达标时立即重跑一轮（重新拉任务并走完整校验），不再多等一个检测周期
+                    var intervalMs = rerunNow ? 0 : Math.Max(5, _config.CheckIntervalSec) * 1000;
                     await Task.Delay(intervalMs, token);
                 }
                 catch (OperationCanceledException)
@@ -243,13 +249,13 @@ namespace ThisDLL.Plugin.SysMgr
 
         // ---------- 任务拉取与执行 ----------
 
-        private async Task CheckAndProcessAsync(CancellationToken token)
+        private async Task<bool> CheckAndProcessAsync(CancellationToken token)
         {
             var baseUrl = _ctx.ServerBaseUrl;
             if (string.IsNullOrEmpty(baseUrl))
             {
                 SetState("idle", "未配置服务器地址");
-                return;
+                return false;
             }
 
             var deviceId = _ctx.DeviceId;
@@ -257,7 +263,7 @@ namespace ThisDLL.Plugin.SysMgr
             if (task == null)
             {
                 SetState("idle", "无待执行任务");
-                return;
+                return false;
             }
 
             // 已执行失败的任务不再重试（等待后台取消或重新发布新任务）
@@ -266,7 +272,7 @@ namespace ThisDLL.Plugin.SysMgr
                 if (_failedTasks.Contains(task.Id))
                 {
                     SetState("failed", $"任务 {task.Id} 已失败，等待后台处理", task.Id);
-                    return;
+                    return false;
                 }
             }
 
@@ -276,18 +282,46 @@ namespace ThisDLL.Plugin.SysMgr
             {
                 SetState("idle", $"任务 {task.Id} 已执行完成，跳过重复下发", task.Id);
                 _logger.Info($"[SystemTaskService] 任务 {task.Id} 已执行完成，跳过后台的重复下发（上报未到达时属预期）");
-                return;
+                return false;
             }
 
             // 仅无人使用时执行（系统命令会中断业务，必须等待空闲）
             if (!_ctx.IsUserIdle(_config.IdleMinutes))
             {
                 SetState("waiting", $"存在待执行任务 {task.Id}，等待自助机空闲（已空闲 {_ctx.IdleMinutesElapsed()} 分钟）", task.Id);
-                _logger.Info($"[SystemTaskService] 任务 {task.Id} 等待空闲（当前已空闲 {_ctx.IdleMinutesElapsed()} 分钟 < 阈值 {_config.IdleMinutes}）");
-                return;
+                LogWaitingThrottled(task.Id);
+
+                // 本地每 2 秒查一次空闲（纯本地判定、不发请求），达标立刻返回 true，
+                // 由外层立即重跑一轮：重新拉任务 + 重走上面的失败/已完成守卫，
+                // 避免执行「等待期间已被后台取消」的指令。
+                // onProgress 每 30 秒刷新一次状态文案，否则页面上的「已空闲 X 分钟」会停在进入等待那一刻。
+                return await IdleWait.WaitUntilAsync(
+                    () => _ctx.IsUserIdle(_config.IdleMinutes),
+                    token,
+                    onProgress: () => SetState("waiting",
+                        $"存在待执行任务 {task.Id}，等待自助机空闲（已空闲 {_ctx.IdleMinutesElapsed()} 分钟）", task.Id));
             }
 
             ExecuteCommandTask(baseUrl, deviceId, task);
+            return false;
+        }
+
+        /// <summary>
+        /// 等待空闲的日志节流：同一任务只在首次进入等待时、以及其后每 5 分钟打一条。
+        /// 原先是每个检测周期（30 秒）一条，无人值守一晚能刷出上千行，把真正有用的信息埋掉。
+        /// </summary>
+        private void LogWaitingThrottled(string taskId)
+        {
+            var now = DateTime.Now;
+            if (string.Equals(_lastWaitLogTaskId, taskId, StringComparison.Ordinal)
+                && (now - _lastWaitLogAt).TotalMinutes < 5)
+            {
+                return;
+            }
+
+            _lastWaitLogTaskId = taskId;
+            _lastWaitLogAt = now;
+            _logger.Info($"[SystemTaskService] 任务 {taskId} 等待空闲（当前已空闲 {_ctx.IdleMinutesElapsed()} 分钟 < 阈值 {_config.IdleMinutes}）");
         }
 
         private void ExecuteCommandTask(string baseUrl, string deviceId, SystemTaskDto task)
@@ -367,19 +401,59 @@ namespace ThisDLL.Plugin.SysMgr
         {
             var actionText = reboot ? "系统重启" : "关机";
             var delaySec = Math.Max(1, reboot ? _config.RebootDelaySec : _config.ShutdownDelaySec);
+
+            // 确认窗倒计时用**独立配置**（默认 30 秒），不再复用它上面那个 shutdown 延时：
+            // 现场把 rebootDelaySec 配成 15 是为了让 shutdown.exe 早点动作，
+            // 但「留给人反应的时间」和「留给终端上报的时间」是两回事。
+            var countdownSec = _config.ConfirmCountdownSec > 0 ? _config.ConfirmCountdownSec : delaySec;
+
+            // 现场确认：右下角倒计时 + 取消按钮。
+            // 「无人操作」不等于「现场没人」——值守人员可能正站在机器前，原实现是直接
+            // shutdown /t 15 盲等，看到提示时已经来不及。这里把这段等待变成可取消的倒计时。
+            // 宿主不提供该能力（旧版本/无 UI 形态）时保持原行为：shutdown 自带延时。
+            var effectiveDelaySec = delaySec;
+            var confirmer = _ctx as IDangerousActionConfirmer;
+            if (confirmer != null)
+            {
+                SetState("confirming", $"{actionText}待现场确认（{countdownSec} 秒内可取消）", task.Id);
+                _logger.Info($"[SystemTaskService] {actionText}等待现场确认（任务 {task.Id}，{countdownSec}s 倒计时）");
+
+                var confirmToken = _cts?.Token ?? CancellationToken.None;
+                // 弹窗第二行显示「哪条任务、从哪来」：现场值守看到异常执行时，
+                // 只有动作名（"系统重启"）没法向后台核对，带上任务号才能查。
+                var taskInfo = $"任务 {task.Id} · 后台下发";
+                if (!confirmer.ConfirmDangerousAction(actionText, taskInfo, countdownSec, confirmToken))
+                {
+                    // 现场取消必须上报失败：否则后台会一直显示 active，
+                    // 且下一轮检测会再次命中同一任务（_failedTasks 拦不住跨进程场景）
+                    var cancelMsg = $"现场用户取消了{actionText}命令";
+                    _logger.Warning($"[SystemTaskService] {cancelMsg}（任务 {task.Id}）");
+                    SetState("failed", cancelMsg, task.Id);
+                    MarkFailed(task.Id);
+                    Report(baseUrl, deviceId, task, "command", "fail", cancelMsg);
+                    return;
+                }
+
+                // 倒计时已经消耗掉了等待时间，shutdown 本身立即执行
+                effectiveDelaySec = 0;
+            }
+
             var args = reboot
-                ? $"/r /t {delaySec} /c \"系统管理远程重启\""
-                : $"/s /t {delaySec} /c \"系统管理远程关机\"";
+                ? $"/r /t {effectiveDelaySec} /c \"系统管理远程重启\""
+                : $"/s /t {effectiveDelaySec} /c \"系统管理远程关机\"";
 
             try
             {
-                SetState("executing", $"正在执行{actionText}（{delaySec} 秒后）", task.Id);
-                _logger.Info($"[SystemTaskService] 执行系统命令 {task.Id}：{actionText}（延时 {delaySec}s）");
+                SetState("executing", $"正在执行{actionText}（{effectiveDelaySec} 秒后）", task.Id);
+                _logger.Info($"[SystemTaskService] 执行系统命令 {task.Id}：{actionText}（延时 {effectiveDelaySec}s）");
 
                 WritePending(task.Id, reboot ? ActionReboot : ActionShutdown);
                 // 先登记再动作：关机/重启会让进程消失，只有落盘记录能拦住重复执行
                 _completedTasks.MarkCompleted(task.Id);
-                Report(baseUrl, deviceId, task, "command", "pending", $"已下发{actionText}命令，{delaySec} 秒后执行…");
+                Report(baseUrl, deviceId, task, "command", "pending",
+                    effectiveDelaySec > 0
+                        ? $"已下发{actionText}命令，{effectiveDelaySec} 秒后执行…"
+                        : $"现场已确认执行{actionText}命令…");
 
                 var exe = "shutdown.exe";
                 try
