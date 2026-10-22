@@ -145,7 +145,11 @@
   改为新增**独立可选接口**，插件用 `ctx as IXxx` 能力探测，拿不到就退化到旧行为。
 - **`AppPluginHost.ScopedContext` 必须显式实现/转发新接口**：插件拿到的是 ScopedContext
   （不是 PluginContextAdapter），漏了这层转发，能力探测永远是 null——表现为「代码写了但就是不生效」，
-  且不报任何错。新增宿主能力时这两处要一起改：`PluginContextAdapter` + `ScopedContext`。
+  且不报任何错。
+  ⇒ 现在能力转发统一放在 `src/PluginAbstractions/PluginCapabilityBase.cs`：
+  **新增可选接口只改这个基类一处**，两份上下文自动继承；
+  `tests/ThisDLL.Tests/PluginCapabilityForwardingTests.cs` 会反射出契约里所有能力接口，
+  少实现任何一边直接失败。
 
 ## 红外相机取数（实测确认，勿走弯路）
 - 内置 Windows Hello 红外头在 `KSCATEGORY_SENSOR_CAMERA`（非 VIDEO_CAMERA）⇒ DirectShow/OpenCV/VideoCapture 全拿不到。
