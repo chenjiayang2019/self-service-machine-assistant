@@ -9,6 +9,11 @@
   <WindowHeight>579</WindowHeight>
   <WindowX>1090</WindowX>
   <WindowY>610</WindowY>
+  <!-- 窗口尺寸自适应：按屏幕工作区等比收敛到 7:4（默认开）。
+       关闭后回退到 WindowMaxWidth/Height 的固定上限行为（旧版语义）。
+       WindowFitPercent：自适应时占工作区的百分比（30-100，默认 88，留一圈边距）。 -->
+  <WindowAutoFit>true</WindowAutoFit>
+  <WindowFitPercent>88</WindowFitPercent>
   <DeviceTypes>
     <string>摄像头</string>
     <string>麦克风</string>

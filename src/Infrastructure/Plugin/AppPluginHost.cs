@@ -32,7 +32,7 @@ namespace ThisDLL.Infrastructure.Plugin
         }
 
         /// <summary>插件上下文作用域：在宿主提供的公共上下文上叠加插件自身的目录与配置读写</summary>
-        private sealed class ScopedContext : IPluginContext
+        private sealed class ScopedContext : IPluginContext, IDangerousActionConfirmer
         {
             private readonly AppPluginHost _host;
             private readonly string _pluginId;
@@ -59,6 +59,20 @@ namespace ThisDLL.Infrastructure.Plugin
             public void RequestRestart(string reason) => _base.RequestRestart(reason);
             public string GetConfigJson() => _host.GetPluginConfigJson(_pluginId, includeRemote: true);
             public void SaveConfigJson(string json) => _host.SavePluginConfigJson(_pluginId, json);
+
+            /// <summary>
+            /// 危险动作的现场确认：**必须显式转发**——插件拿到的是本类而不是 PluginContextAdapter，
+            /// 少这一层转发，插件的能力探测就永远返回 null，倒计时窗口根本弹不出来。
+            /// 宿主未提供该能力时返回 true（退化为直接执行）。
+            /// </summary>
+            public bool ConfirmDangerousAction(string actionText, string detail, int countdownSec, System.Threading.CancellationToken token)
+            {
+                if (_base is IDangerousActionConfirmer confirmer)
+                {
+                    return confirmer.ConfirmDangerousAction(actionText, detail, countdownSec, token);
+                }
+                return true;
+            }
         }
 
         private readonly Logger _logger;

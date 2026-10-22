@@ -10,6 +10,7 @@ using ThisDLL.Infrastructure.Plugin;
 using ThisDLL.Plugin.Abstractions;
 using ThisDLL.UI.Components;
 using Point = System.Drawing.Point;
+using Size = System.Drawing.Size;
 
 namespace ThisDLL.UI.Forms
 {
@@ -72,7 +73,8 @@ namespace ThisDLL.UI.Forms
                 if (_pluginHost != null)
                 {
                     var pluginContext = new PluginContextAdapter(
-                        Logger, _idleTracker, serverConfigService, ReloadKioskPage, RequestSystemRestart);
+                        Logger, _idleTracker, serverConfigService, ReloadKioskPage, RequestSystemRestart,
+                        ConfirmDangerousAction);
                     Task.Run(() =>
                     {
                         try
@@ -395,21 +397,63 @@ namespace ThisDLL.UI.Forms
 
         private void LoadWindowPosition()
         {
-            if (Settings.WindowWidth > 0 && Settings.WindowHeight > 0)
+            // 目标屏幕按「上次保存位置的中心点」找：多屏时窗口上次可能在副屏，
+            // 一律按主屏算会把窗口拽到错误的那块屏上。
+            var savedW = Settings.WindowWidth;
+            var savedH = Settings.WindowHeight;
+            var probe = new Point(
+                Settings.WindowX + (savedW > 0 ? savedW / 2 : 0),
+                Settings.WindowY + (savedH > 0 ? savedH / 2 : 0));
+            var area = WorkingAreaAt(probe);
+
+            // 尺寸来源：
+            //   自适应模式（默认）：完全由工作区推导，忽略 settings 里存的历史尺寸——
+            //     现场换分辨率后旧尺寸（如 700×579）在 2.8K 屏上就是个小方块，不能沿用；
+            //   固定模式：沿用保存尺寸，但夹在 MaximumSize 内（旧 settings.xml 可能存着超限的历史值）。
+            Size size;
+            if (Settings.WindowAutoFit)
             {
-                // 收敛到最大尺寸上限内（旧 settings.xml 里可能存着超过上限的历史尺寸）
+                size = WindowLayoutLogic.FitToWorkArea(
+                    area.Size, WindowLayoutLogic.DefaultAspect, MinimumSize, Settings.WindowFitPercent);
+            }
+            else
+            {
                 var maxW = MaximumSize.Width > 0 ? MaximumSize.Width : int.MaxValue;
                 var maxH = MaximumSize.Height > 0 ? MaximumSize.Height : int.MaxValue;
-                Width = Math.Min(Settings.WindowWidth, maxW);
-                Height = Math.Min(Settings.WindowHeight, maxH);
-                Left = Settings.WindowX;
-                Top = Settings.WindowY;
+                size = new Size(
+                    Math.Min(savedW > 0 ? savedW : Width, maxW),
+                    Math.Min(savedH > 0 ? savedH : Height, maxH));
             }
+
+            var desired = new Rectangle(
+                savedW > 0 ? Settings.WindowX : area.Left,
+                savedH > 0 ? Settings.WindowY : area.Top,
+                size.Width, size.Height);
+
+            var bounds = WindowLayoutLogic.EnsureVisible(desired, area, MinimumSize);
+            if (!bounds.Location.Equals(desired.Location))
+            {
+                // 换分辨率/换显示器后坐标越界被打回屏幕内：留痕，免得现场以为程序乱跳
+                Logger.Info($"[MainForm] 窗口位置已修正：settings({desired.X},{desired.Y}) + {desired.Width}×{desired.Height} → ({bounds.X},{bounds.Y}) + {bounds.Width}×{bounds.Height}；工作区={area.Left},{area.Top} {area.Width}×{area.Height}");
+            }
+
+            Bounds = bounds;
         }
 
         /// <summary>
-        /// 应用首页窗口的最大尺寸上限（Settings.WindowMaxWidth/Height）：
+        /// 取指定位置所在屏幕的工作区；位置无效时回落主屏。
+        /// Screen.FromPoint 对屏幕外的点会返回**最近的**屏幕，不会抛异常，正好适合「旧坐标越界」的场景。
+        /// </summary>
+        private static Rectangle WorkingAreaAt(Point probe)
+        {
+            var screen = Screen.FromPoint(probe) ?? Screen.PrimaryScreen;
+            return screen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+        }
+
+        /// <summary>
+        /// 应用首页窗口的最大尺寸上限：
         /// 同时约束「打开尺寸」「手动拖拽」「最大化」三种扩到全屏的路径。
+        /// 自适应模式下上限同样来自工作区（保持与初始尺寸同一口径），从而做到「不铺满但比例一致」。
         /// </summary>
         private void ApplyWindowMaxSize()
         {
@@ -420,23 +464,36 @@ namespace ThisDLL.UI.Forms
                 return;
             }
 
-            MaximumSize = max.Value;
-            if (Width > max.Value.Width) Width = max.Value.Width;
-            if (Height > max.Value.Height) Height = max.Value.Height;
-            Logger.Info($"[MainForm] 首页窗口最大尺寸上限已应用：{max.Value.Width}×{max.Value.Height}（settings.WindowMax={Settings.WindowMaxWidth}×{Settings.WindowMaxHeight}）");
+            // 防御：MaximumSize 必须 ≥ MinimumSize，否则 WinForms 直接抛异常（启动即崩）。
+            // 极端小屏 + 高缩放下 FitToWorkArea 已尽力守住，这里再兜一层。
+            MaximumSize = new System.Drawing.Size(
+                Math.Max(max.Value.Width, MinimumSize.Width),
+                Math.Max(max.Value.Height, MinimumSize.Height));
+            if (Width > MaximumSize.Width) Width = MaximumSize.Width;
+            if (Height > MaximumSize.Height) Height = MaximumSize.Height;
+
+            // 现场分辨率混装 + 高 DPI：把决策依据一次记全，出问题不用远程猜
+            var area = WorkingAreaAt(new Point(Settings.WindowX, Settings.WindowY));
+            var scalePercent = DeviceDpi * 100.0 / 96.0;
+            Logger.Info($"[MainForm] 窗口最大尺寸已应用：{max.Value.Width}×{max.Value.Height}（autoFit={Settings.WindowAutoFit}, fitPercent={Settings.WindowFitPercent}, 工作区={area.Width}×{area.Height}, dpi={DeviceDpi} 约{scalePercent:F0}%）");
         }
 
         /// <summary>
-        /// 解析窗口最大尺寸上限：Settings.WindowMaxWidth/Height 任一 ≤0 表示不限制（返回 null）；
-        /// 否则取上限与所在屏幕工作区的较小者，且不小于窗口最小尺寸（MaximumSize 必须 ≥ MinimumSize）。
+        /// 解析窗口尺寸上限（主窗口与设置窗口共用同一口径）：
+        /// 自适应模式按工作区 7:4 等比收敛；固定模式沿用 settings 的 WindowMax*（≤0 表示不限制）。
         /// </summary>
         private System.Drawing.Size? TryResolveWindowMaxSize()
         {
-            // 环境依赖（屏幕工作区 / 最小尺寸）在这里读取，规则本身在 MainFormLogic（可单测）
-            var workArea = Screen.PrimaryScreen?.WorkingArea
-                           ?? new Rectangle(0, 0, Settings.WindowMaxWidth, Settings.WindowMaxHeight);
+            // 环境依赖（屏幕工作区 / 最小尺寸）在这里读取，规则本身在 WindowLayoutLogic（可单测）
+            var area = WorkingAreaAt(new Point(Settings.WindowX, Settings.WindowY));
+            if (Settings.WindowAutoFit)
+            {
+                return WindowLayoutLogic.FitToWorkArea(
+                    area.Size, WindowLayoutLogic.DefaultAspect, MinimumSize, Settings.WindowFitPercent);
+            }
+
             return MainFormLogic.ResolveWindowMaxSize(
-                Settings.WindowMaxWidth, Settings.WindowMaxHeight, workArea.Size, MinimumSize);
+                Settings.WindowMaxWidth, Settings.WindowMaxHeight, area.Size, MinimumSize);
         }
 
         private void SaveWindowPosition()
@@ -510,6 +567,57 @@ namespace ThisDLL.UI.Forms
             {
                 Logger.Error("刷新 kiosk 页面失败", ex);
             }
+        }
+
+        /// <summary>
+        /// 危险动作（关机 / 系统重启）的现场确认：右下角倒计时 + 取消按钮。
+        /// 由插件在后台线程调用，这里**同步**封送到 UI 线程并等待结果——
+        /// 插件必须拿到「执行 / 取消」的确定答复，才能决定要不要调 shutdown.exe。
+        /// 任何异常都按「不执行」处理：关机是不可逆的，宁可不做也不能误做。
+        /// </summary>
+        public bool ConfirmDangerousAction(string actionText, string detail, int countdownSec,
+            System.Threading.CancellationToken token)
+        {
+            if (IsDisposed || Disposing) return false;
+
+            try
+            {
+                if (InvokeRequired)
+                {
+                    return (bool)Invoke(new Func<bool>(
+                        () => ShowCountdownDialog(actionText, detail, countdownSec, token)));
+                }
+                return ShowCountdownDialog(actionText, detail, countdownSec, token);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("[MainForm] 危险动作确认窗显示失败，按「取消执行」处理", ex);
+                return false;
+            }
+        }
+
+        private bool ShowCountdownDialog(string actionText, string detail, int countdownSec,
+            System.Threading.CancellationToken token)
+        {
+            using var form = new DangerousActionCountdownForm(actionText, detail, countdownSec);
+
+            // 插件停止/进程退出时关掉倒计时窗，否则 ShowDialog 会卡住后台线程
+            using var registration = token.Register(() =>
+            {
+                try
+                {
+                    if (!form.IsDisposed && form.IsHandleCreated)
+                    {
+                        form.BeginInvoke(new Action(() => { if (!form.IsDisposed) form.Close(); }));
+                    }
+                }
+                catch { /* 关闭窗口失败不影响主流程 */ }
+            });
+
+            var result = form.ShowDialog();
+            var confirmed = result == DialogResult.OK && !form.CancelledByUser;
+            Logger.Info($"[MainForm] 危险动作现场确认：{actionText} → {(confirmed ? "已确认执行" : "被现场用户取消")}");
+            return confirmed;
         }
 
         private bool IsValidUrl(string url)

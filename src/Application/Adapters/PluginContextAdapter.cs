@@ -28,12 +28,13 @@ namespace ThisDLL.Adapters
     /// 现移到 Application/Adapters，由组合根（MainForm 构造时）注入两个回调，
     /// UI 只提供「刷新页面」「请求重启」这两件它真正知道怎么做的事。
     /// </summary>
-    internal sealed class PluginContextAdapter : IPluginContext
+    internal sealed class PluginContextAdapter : IPluginContext, IDangerousActionConfirmer
     {
         private readonly IdleTracker _idleTracker;
         private readonly ServerConfigService _serverConfigService;
         private readonly Action _reloadKioskPage;
         private readonly Action<string> _requestRestart;
+        private readonly Func<string, string, int, System.Threading.CancellationToken, bool> _confirmDangerousAction;
         private readonly IPluginLogger _logger;
 
         public PluginContextAdapter(
@@ -41,13 +42,15 @@ namespace ThisDLL.Adapters
             IdleTracker idleTracker,
             ServerConfigService serverConfigService,
             Action reloadKioskPage,
-            Action<string> requestRestart)
+            Action<string> requestRestart,
+            Func<string, string, int, System.Threading.CancellationToken, bool> confirmDangerousAction = null)
         {
             _logger = new PluginLoggerAdapter(logger);
             _idleTracker = idleTracker;
             _serverConfigService = serverConfigService;
             _reloadKioskPage = reloadKioskPage;
             _requestRestart = requestRestart;
+            _confirmDangerousAction = confirmDangerousAction;
         }
 
         public IPluginLogger Logger => _logger;
@@ -71,6 +74,16 @@ namespace ThisDLL.Adapters
         public void ReloadKioskPage() => _reloadKioskPage?.Invoke();
 
         public void RequestRestart(string reason) => _requestRestart?.Invoke(reason);
+
+        /// <summary>
+        /// 危险动作的现场确认（关机 / 系统重启）：宿主弹右下角倒计时窗，同步等结果。
+        /// 未注入回调时返回 true（退化为改造前的「直接执行」），保证旧宿主/测试环境不崩。
+        /// </summary>
+        public bool ConfirmDangerousAction(string actionText, string detail, int countdownSec, System.Threading.CancellationToken token)
+        {
+            if (_confirmDangerousAction == null) return true;
+            return _confirmDangerousAction(actionText, detail, countdownSec, token);
+        }
 
         // 插件私有配置由宿主作用域上下文提供（ScopedContext），此处不会被执行
         public string GetConfigJson() =>

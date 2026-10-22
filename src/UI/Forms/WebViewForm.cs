@@ -20,16 +20,16 @@ namespace ThisDLL.UI.Forms
         private WebView2 _webView;
 
         public WebViewForm(string title, string url, Logger logger,
-            Size? maxSize = null, int width = 2100, int height = 1200)
+            Size? maxSize = null, int width = 0, int height = 0, int fillPercent = 100)
         {
             _url = url;
             _logger = logger;
 
-            // 目标尺寸 2100×1200（约 7:4）；受「显式最大尺寸上限」（settings 的 WindowMax*）与屏幕工作区双重约束。
-            var workArea = Screen.PrimaryScreen.WorkingArea;
-            const double targetRatio = 2100.0 / 1200.0;
+            // 屏幕取「鼠标所在屏」而不是 PrimaryScreen：多屏现场里用户从副屏点开设置，
+            // 窗口却按主屏尺寸/位置算，会跑到另一块屏去。
+            var workArea = ResolveWorkAreaSize();
 
-            // 尺寸上限：显式上限与工作区的较小者；未给上限时仅受工作区约束（保持原行为）
+            // 可用上限 = 显式上限（settings 的 WindowMax* 或自适应结果）与工作区的较小者
             var capW = maxSize.HasValue && maxSize.Value.Width > 0
                 ? Math.Min(maxSize.Value.Width, workArea.Width)
                 : workArea.Width;
@@ -37,32 +37,27 @@ namespace ThisDLL.UI.Forms
                 ? Math.Min(maxSize.Value.Height, workArea.Height)
                 : workArea.Height;
 
-            // 初始尺寸：目标尺寸按 7:4 等比收敛到上限内
-            var w = Math.Min(width, capW);
-            var h = (int)Math.Round(w / targetRatio);
-            if (h > capH)
-            {
-                h = capH;
-                w = (int)Math.Round(h * targetRatio);
-            }
+            const double aspect = WindowLayoutLogic.DefaultAspect;
+            var minSize = new Size(720, 480);
+
+            // 目标尺寸非正 ⇒ 直接按工作区等比自适应；否则把目标值按比例收敛进上限内
+            var size = (width > 0 && height > 0)
+                ? WindowLayoutLogic.FitWithin(new Size(width, height), new Size(capW, capH), aspect, minSize, fillPercent)
+                : WindowLayoutLogic.FitToWorkArea(new Size(capW, capH), aspect, minSize, fillPercent);
 
             Text = title;
-            Width = w;
-            Height = h;
-            MinimumSize = new Size(Math.Min(720, w), Math.Min(480, h));
-            if (maxSize.HasValue)
-            {
-                // 拖拽/最大化都不得超过上限（MaximumSize 必须 ≥ MinimumSize）
-                MaximumSize = new Size(
-                    Math.Max(capW, MinimumSize.Width),
-                    Math.Max(capH, MinimumSize.Height));
-            }
-            StartPosition = FormStartPosition.CenterParent;
+            Width = size.Width;
+            Height = size.Height;
+            MinimumSize = new Size(Math.Min(minSize.Width, size.Width), Math.Min(minSize.Height, size.Height));
+            // 拖拽/最大化都不得超过上限（MaximumSize 必须 ≥ MinimumSize）
+            MaximumSize = new Size(
+                Math.Max(capW, MinimumSize.Width),
+                Math.Max(capH, MinimumSize.Height));
+            StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.White;
             ShowInTaskbar = true;
 
-            _logger?.Info($"[WebViewForm] '{title}' 尺寸：初始 {w}×{h}，最大 " +
-                          (maxSize.HasValue ? $"{MaximumSize.Width}×{MaximumSize.Height}" : "未限制"));
+            _logger?.Info($"[WebViewForm] '{title}' 尺寸：初始 {size.Width}×{size.Height}，最大 {MaximumSize.Width}×{MaximumSize.Height}，工作区 {workArea.Width}×{workArea.Height}");
 
             _webView = new WebView2
             {
@@ -72,6 +67,23 @@ namespace ThisDLL.UI.Forms
 
             Load += WebViewForm_Load;
             FormClosed += WebViewForm_FormClosed;
+        }
+
+        /// <summary>
+        /// 取鼠标所在屏幕的工作区；取不到时回落主屏、再回落 1920×1080。
+        /// 用鼠标位置而不是 PrimaryScreen：多屏现场里用户从哪块屏点开设置，窗口就该出现在哪块屏。
+        /// </summary>
+        private static Size ResolveWorkAreaSize()
+        {
+            try
+            {
+                var screen = Screen.FromPoint(Control.MousePosition) ?? Screen.PrimaryScreen;
+                return screen?.WorkingArea.Size ?? new Size(1920, 1080);
+            }
+            catch
+            {
+                return new Size(1920, 1080);
+            }
         }
 
         private async void WebViewForm_Load(object sender, EventArgs e)

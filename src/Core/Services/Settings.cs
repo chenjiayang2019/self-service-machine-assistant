@@ -90,6 +90,20 @@ namespace ThisDLL.Core.Services
         /// <summary>首页/设置窗口的最大尺寸上限（像素）：防止辅助窗口被拖大或最大化占满整屏；任一 ≤0 表示不限制</summary>
         public int WindowMaxWidth { get; set; } = 1920;
         public int WindowMaxHeight { get; set; } = 1200;
+
+        /// <summary>
+        /// 窗口尺寸自适应（默认开启）：按**屏幕工作区**等比收敛到 7:4，不再依赖写死的 1920×1200。
+        /// 现场分辨率混装（1080p / 2K / 2880×1800）且存在 125%/150% 缩放，
+        /// 写死上限的后果是 2.8K 屏上窗口只占 2/3 面积；关掉本项则回退到 WindowMaxWidth/Height 的固定上限行为。
+        /// </summary>
+        public bool WindowAutoFit { get; set; } = true;
+
+        /// <summary>
+        /// 自适应时窗口占工作区的百分比（30-100，默认 88）：留一圈边距，避免贴边/被任务栏压住。
+        /// 仅在 WindowAutoFit=true 时生效。
+        /// </summary>
+        public int WindowFitPercent { get; set; } = 88;
+
         
         public List<string> DeviceTypes { get; set; } = new List<string>
         {

@@ -68,6 +68,11 @@ namespace ThisDLL.Core.Services
             // 窗口最大尺寸上限：旧版 settings.xml 缺失（或为 0）时保留默认 1280×800
             if (loaded.WindowMaxWidth > 0) settings.WindowMaxWidth = loaded.WindowMaxWidth;
             if (loaded.WindowMaxHeight > 0) settings.WindowMaxHeight = loaded.WindowMaxHeight;
+            // 窗口自适应：旧版 settings.xml 缺这两个字段时，反序列化出的 loaded 取的是类默认值
+            // （WindowAutoFit=true / WindowFitPercent=88），因此直接赋值即可，不能加 `if (>0)` 之类的守卫，
+            // 否则 WindowAutoFit=false 这个「显式关闭」的意图会被静默吃掉。
+            settings.WindowAutoFit = loaded.WindowAutoFit;
+            settings.WindowFitPercent = loaded.WindowFitPercent;
             if (loaded.DeviceTypes != null && loaded.DeviceTypes.Count > 0)
             {
                 settings.DeviceTypes = loaded.DeviceTypes.Distinct().ToList();

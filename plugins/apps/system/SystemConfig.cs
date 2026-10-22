@@ -23,6 +23,16 @@ namespace ThisDLL.Plugin.SysMgr
         /// <summary>关机命令延时（秒）</summary>
         public int ShutdownDelaySec { get; set; } = 15;
 
+        /// <summary>
+        /// 关机/系统重启的**现场确认倒计时**（秒）：右下角弹窗可取消的时间窗，默认 30。
+        ///
+        /// 为什么独立于 RebootDelaySec/ShutdownDelaySec：那两个字段原本是 `shutdown /t N` 的延时，
+        /// 语义是「留给终端上报 pending 的时间」；而确认窗要的是「留给人反应的窗口」，
+        /// 两者目的不同、合理取值也不同。复用会导致「配了 15 秒就只给现场 15 秒反应」。
+        /// ≤0 表示回退到 RebootDelaySec/ShutdownDelaySec（兼容没有该字段的旧配置）。
+        /// </summary>
+        public int ConfirmCountdownSec { get; set; } = 30;
+
         /// <summary>是否允许执行关机命令（默认允许；关闭后关机任务直接上报失败）</summary>
         public bool AllowShutdown { get; set; } = true;
 
@@ -47,6 +57,8 @@ namespace ThisDLL.Plugin.SysMgr
                 CheckIntervalSec = loaded.CheckIntervalSec > 0 ? loaded.CheckIntervalSec : CheckIntervalSec;
                 RebootDelaySec = loaded.RebootDelaySec > 0 ? loaded.RebootDelaySec : RebootDelaySec;
                 ShutdownDelaySec = loaded.ShutdownDelaySec > 0 ? loaded.ShutdownDelaySec : ShutdownDelaySec;
+                // 0/缺失 ⇒ 保留默认 30；显式配负数才回退（下游再回退到 DelaySec）
+                if (loaded.ConfirmCountdownSec != 0) ConfirmCountdownSec = loaded.ConfirmCountdownSec;
                 AllowShutdown = loaded.AllowShutdown;
             }
             catch
