@@ -9,11 +9,19 @@
   页面 `definePageMeta({ keepalive: true })` 是生效的：Nuxt 的 `page.js` 会把 `route.meta.keepalive` 透传给 `<NuxtPage>`。
 - `nuxt build` 走 esbuild **只转译不做类型检查**，类型错误会静默累积（曾有 7 处）；
   `verify.sh` 已挂 `tsc --noEmit` 关卡（~6s），别绕过。
+- **`tsc --noEmit` 不解析 `.vue`**（只查 .ts）：`.vue` 的 script 里引用不存在的变量时，
+  tsc 与 `nuxt build` 都不报错，运行期直接渲染成纯文本 `500 xxx is not defined`，**控制台无任何错误**。
+  ⇒ UI 改完必须浏览器实测，且巡检要断言正文（`^\s*500\b|is not defined|Cannot read propert`）。
+  puppeteer 起不来时用 `msedge --headless=new --remote-debugging-port=9333 --user-data-dir=…`
+  + `puppeteer.connect({browserURL})`，且浏览器要与测试跑在同一次 bash 调用里（否则被回收）。
 - 大表单拆二级页（列表只读 + 表单独立）：`/upgrade/publish`、`/nginx/publish`、`/nginx/config`、`/system/publish`。
 - **操作反馈唯一出口** `composables/useToast.ts`（ElMessage）：全站 100+ 处 `notify()` 走它，
   **别改回「每页渲染 toast 组件」**——迁移时删了各页 `<AppToast>` 却留着 notify，12 个页面提示全静默丢了。
 - **禁用原生 window.confirm/prompt/alert**：用 `composables/useConfirm.ts`（ElMessageBox）。verify.sh 有这两条棘轮。
 - 任务状态值是 `active|success|cancelled`（**双 l**，以 store 为准）；页面筛选项写 `canceled` 会永远筛空。
+- **三个任务页共用 `composables/useTaskBoard.ts`**（筛选/分页/设备明细/取消）：加列可以，别再各写一份看板逻辑；
+  接口约定「同形状」——明细 `${base}/tasks/{id}/reports`、取消 `PATCH ${base}/tasks/{id}`。
+  错误文案统一走 `composables/useApi.ts` 的 `errText()`（会多吃一层 `data.data.message`），别再写内联三元。
 - **接口少字段是这类页面最常见的不报错 bug**：页面按 `row.groups` 渲染、接口只给了 `group`，
   分组列就恒显示「-」。凡是「设备形状」的接口（`/devices`、`/system/status`、`/nginx/status`）
   必须同时返回 `group`（主分组，兼容）与 `groups`（完整归属）。回归：`admin/scripts/test-admin-api.mjs`。
