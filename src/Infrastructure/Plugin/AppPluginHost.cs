@@ -32,7 +32,7 @@ namespace ThisDLL.Infrastructure.Plugin
         }
 
         /// <summary>插件上下文作用域：在宿主提供的公共上下文上叠加插件自身的目录与配置读写</summary>
-        private sealed class ScopedContext : IPluginContext, IDangerousActionConfirmer
+        private sealed class ScopedContext : PluginCapabilityBase, IPluginContext
         {
             private readonly AppPluginHost _host;
             private readonly string _pluginId;
@@ -65,7 +65,7 @@ namespace ThisDLL.Infrastructure.Plugin
             /// 少这一层转发，插件的能力探测就永远返回 null，倒计时窗口根本弹不出来。
             /// 宿主未提供该能力时返回 true（退化为直接执行）。
             /// </summary>
-            public bool ConfirmDangerousAction(string actionText, string detail, int countdownSec, System.Threading.CancellationToken token)
+            protected override bool ConfirmDangerousActionCore(string actionText, string detail, int countdownSec, System.Threading.CancellationToken token)
             {
                 if (_base is IDangerousActionConfirmer confirmer)
                 {

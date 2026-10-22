@@ -28,7 +28,7 @@ namespace ThisDLL.Adapters
     /// 现移到 Application/Adapters，由组合根（MainForm 构造时）注入两个回调，
     /// UI 只提供「刷新页面」「请求重启」这两件它真正知道怎么做的事。
     /// </summary>
-    internal sealed class PluginContextAdapter : IPluginContext, IDangerousActionConfirmer
+    internal sealed class PluginContextAdapter : PluginCapabilityBase, IPluginContext
     {
         private readonly IdleTracker _idleTracker;
         private readonly ServerConfigService _serverConfigService;
@@ -79,7 +79,7 @@ namespace ThisDLL.Adapters
         /// 危险动作的现场确认（关机 / 系统重启）：宿主弹右下角倒计时窗，同步等结果。
         /// 未注入回调时返回 true（退化为改造前的「直接执行」），保证旧宿主/测试环境不崩。
         /// </summary>
-        public bool ConfirmDangerousAction(string actionText, string detail, int countdownSec, System.Threading.CancellationToken token)
+        protected override bool ConfirmDangerousActionCore(string actionText, string detail, int countdownSec, System.Threading.CancellationToken token)
         {
             if (_confirmDangerousAction == null) return true;
             return _confirmDangerousAction(actionText, detail, countdownSec, token);
