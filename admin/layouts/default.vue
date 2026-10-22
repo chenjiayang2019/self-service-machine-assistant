@@ -87,7 +87,7 @@
           <div class="breadcrumb">首页<span v-if="pageTitle !== '概览'"> / {{ pageTitle }}</span></div>
         </div>
         <div class="topbar-right">
-          <span class="user-chip"><span class="dot" />管理员</span>
+          <span class="user-chip" :title="roleLabel === '只读' ? '只读令牌：可查看，不可下发 / 修改' : ''"><span class="dot" />{{ roleLabel }}</span>
           <button class="logout" @click="onLogout">退出登录</button>
         </div>
       </el-header>
@@ -433,8 +433,18 @@ function closeTab(t: AdminTab, e: MouseEvent) {
   }
 }
 
+/** 顶栏徽标：只读令牌登录时提示权限受限（真实权限始终由服务端强制） */
+const roleLabel = ref('管理员')
+onMounted(() => {
+  try {
+    if (localStorage.getItem('adminRole') === 'readonly') roleLabel.value = '只读'
+  } catch { /* 隐私模式等取不到就按管理员显示 */ }
+})
+
 const onLogout = async () => {
   useCookie('adminToken').value = null
+  roleLabel.value = '管理员'
+  try { localStorage.removeItem('adminRole') } catch { /* 忽略 */ }
   // 退出即清空页签：下一个人登录不该看到上一个人开过哪些页
   tabs.value = []
   try {

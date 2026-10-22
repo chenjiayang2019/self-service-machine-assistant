@@ -47,6 +47,41 @@ export function resolveAdminToken(): string {
     }
 }
 
+const READONLY_TOKEN_FILE = path.join(process.cwd(), 'data', 'admin-token-readonly')
+
+/**
+ * 只读令牌（**可选**）：创建 data/admin-token-readonly（或设环境变量 NUXT_ADMIN_TOKEN_READONLY）后，
+ * 该令牌可登录并查看全部页面，但任何写方法（POST/PUT/PATCH/DELETE）一律 403。
+ * 不配置则该角色不存在，鉴权行为与旧版完全一致。
+ *
+ * 每次请求都重新读文件（不走进程内缓存）：只读令牌是运维手工增删的，删掉必须立即生效。
+ */
+export function resolveReadonlyToken(): string | null {
+    const fromEnv = process.env.NUXT_ADMIN_TOKEN_READONLY?.trim()
+    if (fromEnv) return fromEnv
+    try {
+        if (!fs.existsSync(READONLY_TOKEN_FILE)) return null
+        const token = fs.readFileSync(READONLY_TOKEN_FILE, 'utf8').trim()
+        return token || null
+    } catch {
+        return null
+    }
+}
+
+export type AdminRole = 'admin' | 'readonly'
+
+/**
+ * 判定令牌所属角色；无匹配返回 null（交给中间件按未授权处理）。
+ * 管理员优先判定：运维若误把两个文件配成同一个值，按管理员处理（宁宽勿错杀）。
+ */
+export function resolveTokenRole(provided: string): AdminRole | null {
+    if (!provided) return null
+    if (safeEqual(provided, resolveAdminToken())) return 'admin'
+    const readonlyToken = resolveReadonlyToken()
+    if (readonlyToken && safeEqual(provided, readonlyToken)) return 'readonly'
+    return null
+}
+
 /** 定长比较，避免按字符短路造成的时序侧信道 */
 export function safeEqual(a: string, b: string): boolean {
     const bufA = Buffer.from(a)

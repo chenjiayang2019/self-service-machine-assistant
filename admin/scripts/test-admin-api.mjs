@@ -239,6 +239,64 @@ await checkAsync('POST /api/admin/nginx/publish-config 旧页面形状必须 400
   return /configText/.test(msg) ? true : `400 但报的是「${msg}」，没有点名字段名`
 })
 
+// ---------- 10. 只读令牌：能看不能写 ----------
+// 只读令牌是可选配置（data/admin-token-readonly 或 NUXT_ADMIN_TOKEN_READONLY），
+// 不配置时该角色不存在、鉴权行为与旧版一致。测试自己创建/删除该文件；
+// 服务端每个请求都重新读文件（不走缓存），所以无需重启进程。
+const RO_FILE = path.join(HERE, '..', 'data', 'admin-token-readonly')
+const RO_TOKEN = `ro-test-${Date.now().toString(36)}`
+fs.writeFileSync(RO_FILE, RO_TOKEN, { mode: 0o600 })
+try {
+  await checkAsync('只读令牌 GET 放行（能看）', async () => {
+    const res = await fetch(`${BASE}/api/admin/upgrade/tasks`, {
+      headers: { Authorization: `Bearer ${RO_TOKEN}` }
+    })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+  })
+
+  await checkAsync('只读令牌 POST 必须 403（不能写）', async () => {
+    const res = await fetch(`${BASE}/api/admin/system/publish-command`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${RO_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'restart-program', scopeType: 'all' })
+    })
+    if (res.status !== 403) return `期望 403，实际 ${res.status}`
+    const body = await res.json().catch(() => ({}))
+    const msg = body?.data?.message ?? body?.message ?? ''
+    if (!/只读/.test(msg)) return `403 了但文案没说明是只读限制：「${msg}」`
+  })
+
+  await checkAsync('me 端点对只读令牌返回 readonly 角色', async () => {
+    const res = await fetch(`${BASE}/api/admin/me`, {
+      headers: { Authorization: `Bearer ${RO_TOKEN}` }
+    })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+    const body = await res.json()
+    if (body?.data?.role !== 'readonly') return `期望 role=readonly，实际 ${JSON.stringify(body)}`
+  })
+
+  await checkAsync('me 端点对管理员令牌返回 admin 角色', async () => {
+    const res = await fetch(`${BASE}/api/admin/me`, {
+      headers: { Authorization: `Bearer ${TOKEN}` }
+    })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+    const body = await res.json()
+    if (body?.data?.role !== 'admin') return `期望 role=admin，实际 ${JSON.stringify(body)}`
+  })
+
+  await checkAsync('管理员令牌写操作不受影响（避免误伤）', async () => {
+    // 用一个必然 400 的非法请求确认「管理员能走到业务校验」而不是被写拦截挡在门外
+    const res = await fetch(`${BASE}/api/admin/system/publish-command`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'reboot', scopeType: '__bad__' })
+    })
+    if (res.status !== 400) return `期望 400（scopeType 校验），实际 ${res.status} —— 管理员写操作可能被误拦`
+  })
+} finally {
+  try { fs.rmSync(RO_FILE, { force: true }) } catch { /* 清理失败不影响结论 */ }
+}
+
 // ---------- 汇总 ----------
 console.log(`  结果: ${pass} 通过, ${fail} 失败`)
 if (fail) {

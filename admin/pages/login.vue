@@ -27,6 +27,15 @@ async function onSubmit() {
             headers: { Authorization: `Bearer ${value}` }
         })
         useCookie('adminToken', { sameSite: 'strict', maxAge: 60 * 60 * 12 }).value = value
+        // 角色仅用于界面展示（顶栏徽标）；写权限始终由服务端中间件强制，这里存什么都绕不过
+        let role = 'admin'
+        try {
+            const me: any = await $fetch('/api/admin/me', {
+                headers: { Authorization: `Bearer ${value}` }
+            })
+            role = me?.data?.role ?? 'admin'
+        } catch { /* 取不到就按管理员显示 */ }
+        try { localStorage.setItem('adminRole', role) } catch { }
         const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
         await navigateTo(redirect)
     } catch (err: any) {
@@ -43,6 +52,7 @@ async function onSubmit() {
     <form class="login-card" @submit.prevent="onSubmit">
       <h1>自助机后台管理系统</h1>
       <p class="sub">请输入管理令牌（位于服务器 <span class="mono">data/admin-token</span> 文件）</p>
+      <p class="sub">只读令牌（可选，能看不能写）：<span class="mono">data/admin-token-readonly</span></p>
       <input v-model="token" type="password" placeholder="管理令牌" autocomplete="current-password" />
       <button type="submit" :disabled="loading">{{ loading ? '验证中...' : '登录' }}</button>
       <span v-if="message" class="msg" :class="{ ok: messageOk }">{{ message }}</span>
