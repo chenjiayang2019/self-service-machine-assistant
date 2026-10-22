@@ -88,6 +88,18 @@
 - agent 实时抓 `/devices`：原始 TcpClient 发 `GET /devices`，Host 必须 `localhost` + `Api-Key: default-api-key`；别用 Invoke-WebRequest（遇 4xx 抛错）。
 - **持久化正确解法**：agent 拉起子进程（含 Start-Process）在调用结束被回收 ⇒ 用 PowerShell `Register-ScheduledTask`+`Start-ScheduledTask`（任务由 Schedule 服务托管，非 agent 子进程，跨调用存活）。管理员终端：`Restart-Service Schedule` 后 `Start-ScheduledTask SSM-Admin2`。用户本机双击 `publish\ThisDLL.exe` 即常驻；后台 `admin\start-admin.cmd` 起集群。
 
+## 鉴权与令牌（2026-10-22 起有角色）
+- **admin-token.ts 是唯一令牌来源**：`resolveAdminToken()`（管理员）/ `resolveReadonlyToken()`（只读，可选）/
+  `resolveTokenRole()`（判定角色，admin 优先）。中间件与「二次验证」必须共用它，别各读一份。
+- **只读令牌**：`data/admin-token-readonly`（或 NUXT_ADMIN_TOKEN_READONLY），能看全部页面，
+  写方法（POST/PUT/PATCH/DELETE）在 admin-auth 中间件一律 403 + 审计；删除文件即吊销、立即生效
+  （每请求重读文件，无缓存）。未配置时角色不存在，行为与旧版一致。
+- **审计不变量**：写操作在中间件被拦 ⇒ 操作日志里的写操作必然出自管理员（无需 actor 列）。
+- 新增 `GET /api/admin/me` 返回 `{ role }`（登录页/顶栏徽标用；仅展示，权限始终服务端强制）。
+- **服务端抛错一律用 `fail()`（http-error.ts），别手写 createError**：手写只给 statusMessage 时
+  body.message 是英文短语，errText 按「body.message → body.data.message」取值会把中文提示顶掉
+  （登录失败曾显示「Unauthorized」，已修）。
+
 ## 空闲检测（2026-10-22 重做，别再退回消息过滤器）
 - 现场症状：任务日志 `等待空闲（当前已空闲 0 分钟 < 阈值 N）` 分钟数**恒定 0**、任务永不执行。- **不要用 `IMessageFilter` 当空闲判据**：主界面是 WebView2，输入由 `msedgewebview2.exe` 子进程处理、
   宿主收不到；且 Chromium 为 hover 效果会**周期性回放 `WM_MOUSEMOVE`**，鼠标静止也刷新「最后输入」。
