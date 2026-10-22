@@ -1,6 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ keepalive: true, help: '单台终端的详细信息：在线状态、硬件模块、历史上报（最新在前）。分组名用于「按分组」批量发布，与发布页填写的分组名需一致。' })
 import { deviceLabel, fmtAgo, fmtTime, statusText } from '~/composables/useFormat'
+import { errText } from '~/composables/useApi'
 
 const route = useRoute()
 const { $api } = useNuxtApp()
@@ -27,7 +28,6 @@ const sysSummary = computed(() => {
 })
 
 const { notify } = useToast()
-const errText = (err: any, fallback: string) => err?.data?.message ?? err?.message ?? fallback
 
 /** 模块状态 → el-tag 类型（与概览页同一套口径：online/warning/error） */
 const moduleTagType = (s?: string) =>

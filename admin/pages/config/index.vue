@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { errText } from '~/composables/useApi'
+
 definePageMeta({
   keepalive: true,
   // 说明改为标题后的「?」悬浮展示，不再占用页面正文空间
@@ -29,10 +31,6 @@ const keysOfGroup = (group: string) => schemaKeys.value.filter(spec => spec.grou
 
 const hasGlobal = (key: string) => Object.prototype.hasOwnProperty.call(globalConfig.value, key)
 const hasDevice = (key: string) => Object.prototype.hasOwnProperty.call(deviceOverrides.value, key)
-
-function errText(err: any, fallback: string) {
-  return err?.data?.message ?? err?.message ?? fallback
-}
 
 // ---------- 全局默认值表单 ----------
 const draft = reactive<Record<string, any>>({})

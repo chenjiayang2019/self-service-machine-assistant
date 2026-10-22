@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errText } from '~/composables/useApi'
 definePageMeta({ keepalive: true, help: '记录后台管理系统上的「所有写操作」（下发配置 / 发布升级 / 下发命令 / 修改设备分组等）与鉴权失败事件，用于事后追溯。请求体不落库，仅记录动作、目标、结果、来源 IP 与耗时。' })
 useHead({ title: '操作日志 - 自助机后台管理系统' })
 
@@ -34,7 +35,7 @@ async function load() {
       notify(res.message || '加载失败', false)
     }
   } catch (err: any) {
-    notify(err?.data?.message ?? err?.message ?? '加载失败', false)
+    notify(errText(err, '加载失败'), false)
   } finally {
     loading.value = false
   }
@@ -80,7 +81,7 @@ async function doClear() {
       notify(res.message || '清理失败', false)
     }
   } catch (err: any) {
-    notify(err?.data?.message ?? err?.message ?? '清理失败', false)
+    notify(errText(err, '清理失败'), false)
   }
 }
 </script>

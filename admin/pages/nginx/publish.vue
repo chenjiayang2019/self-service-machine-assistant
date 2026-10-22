@@ -65,6 +65,7 @@
 </template>
 
 <script setup lang="ts">
+import { errText } from '~/composables/useApi'
 useHead({ title: '发布网页包' })
 
 const { notify } = useToast()
@@ -115,7 +116,7 @@ async function doUpload(opt: any) {
     diff.removed = d.diff?.removedCount ?? 0
     notify('前端包已上传')
   } catch (e: any) {
-    notify(e?.data?.message ?? e?.message ?? '上传失败', false)
+    notify(errText(e, '上传失败'), false)
   }
 }
 
@@ -136,7 +137,7 @@ async function submit() {
     notify(`部署任务 ${r?.data?.id ?? ''} 已创建`)
     navigateTo('/nginx')
   } catch (e: any) {
-    notify(e?.data?.message ?? e?.message ?? '发布失败', false)
+    notify(errText(e, '发布失败'), false)
   } finally {
     busy.value = false
   }

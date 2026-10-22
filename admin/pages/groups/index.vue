@@ -173,6 +173,7 @@
 </template>
 
 <script setup lang="ts">
+import { errText } from '~/composables/useApi'
 useHead({ title: '设备分组' })
 // 和其他一级页保持一致：keepalive 让「切走再回来」保留当前分组、搜索词与滚动位置，
 // 而不是每次回到「默认选中第一个分组」的状态。
@@ -236,10 +237,6 @@ function fmtTime(v: any) {
   return new Date(v).toLocaleString('zh-CN', { hour12: false })
 }
 
-function errMsg(e: any) {
-  return e?.data?.message ?? e?.data?.data?.message ?? e?.message ?? '操作失败'
-}
-
 async function refreshAll() {
   await Promise.all([refreshGroups(), refreshDevices()])
 }
@@ -281,7 +278,7 @@ async function submitGroup() {
     }
     dlg.open = false
   } catch (e: any) {
-    notify(errMsg(e), false)
+    notify(errText(e), false)
   } finally {
     dlg.busy = false
   }
@@ -294,7 +291,7 @@ async function removeGroup(g: any) {
     notify('分组已删除（软删）')
     if (current.value === g.name) current.value = ''
     await refreshAll()
-  } catch (e: any) { notify(errMsg(e), false) }
+  } catch (e: any) { notify(errText(e), false) }
 }
 
 function openAdd() {
@@ -310,7 +307,7 @@ async function applyGroups(deviceId: string, gs: string[], tip = '') {
     await api('/api/admin/groups/members', { method: 'POST', body: { deviceId, groups: gs } })
     notify(tip || (gs.length ? `已设置分组：${gs.join('、')}` : '已移出所有分组'))
     await refreshAll()
-  } catch (e: any) { notify(errMsg(e), false) }
+  } catch (e: any) { notify(errText(e), false) }
 }
 
 async function clearGroups(d: any) {
@@ -330,7 +327,7 @@ async function confirmAdd() {
     notify(`已更新 ${addSelected.value.length} 台设备的分组`)
     addOpen.value = false
     await refreshAll()
-  } catch (e: any) { notify(errMsg(e), false) } finally { addBusy.value = false }
+  } catch (e: any) { notify(errText(e), false) } finally { addBusy.value = false }
 }
 
 function goDetail(row: any) {

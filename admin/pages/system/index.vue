@@ -5,15 +5,22 @@ import { fmtTime } from '~/composables/useFormat'
 useHead({ title: '系统管理 - 自助机后台管理系统' })
 
 const { $api } = useNuxtApp()
-const { notify } = useToast()
 const { data: statusData, refresh: refreshStatus } = await useFetch<any>('/api/admin/system/status', { default: () => null, $fetch: $api })
 const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/admin/system/tasks', { default: () => null, $fetch: $api })
 const devices = computed(() => statusData.value?.data?.devices ?? [])
 const tasks = computed<any[]>(() => tasksData.value?.data?.tasks ?? [])
 
-function errText(err: any, fallback: string) {
-  return err?.data?.message ?? err?.message ?? fallback
-}
+// 任务看板（筛选 / 分页 / 设备明细 / 取消）的通用逻辑在 composables/useTaskBoard.ts
+const {
+  pageSize, taskFilter, filteredTasks, taskPage, pagedTasks,
+  detail, detailFiltered, stageText, resultText, openDetail, cancelTask
+} = useTaskBoard({
+  tasks,
+  refresh: refreshTasks,
+  base: '/api/admin/system',
+  stageLabels: { command: '命令下发', verify: '启动确认' },
+  resultLabels: { success: '成功', fail: '失败', pending: '进行中' }
+})
 
 // ---------- 状态面板：sysmgr 模块 ----------
 /** 系统管理状态 → el-tag 类型（迁移时只取了 text，颜色一律按 enabled 给绿，执行失败/等待空闲也显示绿色） */
@@ -35,72 +42,10 @@ const cmdLabels: Record<string, string> = {
   shutdown: '关机'
 }
 
-// ---------- 任务取消 ----------
-async function cancelTask(id: string) {
-  try {
-    const res = await $api<any>(`/api/admin/system/tasks/${id}`, { method: 'PATCH', body: { action: 'cancel' } })
-    if (res.code === 0) {
-      notify(`任务 ${id} 已取消`)
-      await refreshTasks()
-    } else {
-      notify(res.message || '取消失败', false)
-    }
-  } catch (err: any) {
-    notify(errText(err, '取消失败'), false)
-  }
-}
-
+// ---------- 任务取消 / 看板状态 ----------
 const taskTypeText: Record<string, string> = { command: '控制命令' }
 const actionText = (a?: string) => cmdLabels[a ?? ''] ?? (a || '-')
 
-// ---------- 任务看板：状态筛选 + 分页 ----------
-const TASK_PAGE_SIZE = 10
-const taskFilter = ref('all')
-const filteredTasks = computed(() =>
-  taskFilter.value === 'all' ? tasks.value : tasks.value.filter((t: any) => t.status === taskFilter.value)
-)
-const taskPage = ref(1)
-const taskTotalPages = computed(() => Math.max(1, Math.ceil(filteredTasks.value.length / TASK_PAGE_SIZE)))
-const pagedTasks = computed(() => {
-  const start = (taskPage.value - 1) * TASK_PAGE_SIZE
-  return filteredTasks.value.slice(start, start + TASK_PAGE_SIZE)
-})
-watch(taskFilter, () => { taskPage.value = 1 })
-watch(tasks, () => { if (taskPage.value > taskTotalPages.value) taskPage.value = taskTotalPages.value })
-
-// ---------- 看板数字：点击查看设备明细 ----------
-const detail = reactive({
-  open: false,
-  loading: false,
-  title: '',
-  filter: 'reached' as 'reached' | 'success' | 'failed',
-  devices: [] as any[]
-})
-const detailFiltered = computed(() =>
-  detail.filter === 'reached' ? detail.devices : detail.devices.filter((d: any) => d.category === detail.filter)
-)
-const STAGE_TEXT: Record<string, string> = { command: '命令下发', verify: '启动确认' }
-const RESULT_TEXT: Record<string, string> = { success: '成功', fail: '失败', pending: '进行中' }
-const stageText = (s?: string) => STAGE_TEXT[s ?? ''] ?? (s || '-')
-const resultText = (r?: string) => RESULT_TEXT[r ?? ''] ?? (r || '-')
-
-async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'failed') {
-  const label = scopeType === 'reached' ? '触达' : scopeType === 'success' ? '成功' : '失败'
-  detail.filter = scopeType
-  detail.title = `${label}设备 · ${task.id}`
-  detail.open = true
-  detail.loading = true
-  detail.devices = []
-  try {
-    const res = await $api<any>(`/api/admin/system/tasks/${encodeURIComponent(task.id)}/reports`)
-    if (res.code === 0) detail.devices = res.data.devices ?? []
-    else notify(res.message || '加载失败', false)
-  } catch (err: any) {
-    notify(errText(err, '加载失败'), false)
-  } finally {
-    detail.loading = false
-  }
-}
 </script>
 
 <template>
@@ -202,7 +147,7 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
         </el-table-column>
         <el-table-column label="触达" width="80">
           <template #default="{ row }">
-            <el-link type="primary" underline="never" @click="openTaskDetail(row, 'reached')">
+            <el-link type="primary" underline="never" @click="openDetail(row, 'reached')">
               {{ row.stats.reachedDevices }}<span v-if="row.stats.targetDevices" class="muted" style="font-size: 11px;">/{{ row.stats.targetDevices }}</span>
             </el-link>
           </template>
@@ -217,12 +162,12 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
         </el-table-column>
         <el-table-column label="成功" width="80">
           <template #default="{ row }">
-            <el-link type="success" underline="never" @click="openTaskDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
+            <el-link type="success" underline="never" @click="openDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
           </template>
         </el-table-column>
         <el-table-column label="失败" width="80">
           <template #default="{ row }">
-            <el-link type="danger" underline="never" @click="openTaskDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
+            <el-link type="danger" underline="never" @click="openDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="130">
@@ -251,7 +196,7 @@ async function openTaskDetail(task: any, scopeType: 'reached' | 'success' | 'fai
       <div class="pager">
         <el-pagination
           v-model:current-page="taskPage"
-          :page-size="TASK_PAGE_SIZE"
+          :page-size="pageSize"
           :total="filteredTasks.length"
           layout="total, prev, pager, next"
           background

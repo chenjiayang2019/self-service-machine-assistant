@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errText } from '~/composables/useApi'
 definePageMeta({ keepalive: true , help: '从「在线自助机」采集运行日志：先按类型获取文件清单，再按需预览或下载。「超过 10 KB 的文件禁止在线预览，只能下载」；采用「任务下发 + 终端上传」，终端位于内网/NAT 后也可用。'})
 useHead({ title: '运行日志 - 自助机后台管理系统' })
 
@@ -97,7 +98,7 @@ async function fetchInventory() {
     activeType.value = grouped.value[0]?.type ?? ''
     notify(`已获取 ${invFiles.value.length} 个日志文件`)
   } catch (err: any) {
-    notify(err?.data?.message ?? err?.message ?? '获取清单失败', false)
+    notify(errText(err, '获取清单失败'), false)
   } finally {
     invBusy.value = false
   }
@@ -149,7 +150,7 @@ async function fetchFile(f: any, download: boolean) {
       preview.truncated = !!payload.truncated
     }
   } catch (err: any) {
-    notify(err?.data?.message ?? err?.message ?? '取文件失败', false)
+    notify(errText(err, '取文件失败'), false)
   } finally {
     fileBusy.value = ''
   }

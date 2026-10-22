@@ -86,6 +86,7 @@
 </template>
 
 <script setup lang="ts">
+import { errText } from '~/composables/useApi'
 useHead({ title: '发布程序升级' })
 
 const { notify } = useToast()
@@ -139,7 +140,7 @@ async function doUpload(opt: any) {
     pkg.value = { name: file.name, packageUrl: d.packageUrl, sha256: d.sha256, size: d.size ?? file.size }
     notify('升级包已上传')
   } catch (e: any) {
-    notify(e?.data?.message ?? e?.message ?? '上传失败', false)
+    notify(errText(e, '上传失败'), false)
   } finally {
     uploading.value = false
   }
@@ -176,7 +177,7 @@ async function submit() {
     notify(`升级任务 ${r?.data?.id ?? ''} 已创建`)
     navigateTo('/upgrade')
   } catch (e: any) {
-    notify(e?.data?.message ?? e?.message ?? '发布失败', false)
+    notify(errText(e, '发布失败'), false)
   } finally {
     busy.value = false
   }

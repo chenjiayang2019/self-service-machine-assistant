@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errText } from '~/composables/useApi'
 useHead({ title: '登录 - 自助机后台管理系统' })
 definePageMeta({ layout: false })
 
@@ -29,7 +30,7 @@ async function onSubmit() {
         const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
         await navigateTo(redirect)
     } catch (err: any) {
-        message.value = err?.data?.message ?? err?.message ?? '登录失败'
+        message.value = errText(err, '登录失败')
         messageOk.value = false
     } finally {
         loading.value = false

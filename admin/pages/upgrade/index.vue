@@ -5,7 +5,6 @@ import { fmtTime } from '~/composables/useFormat'
 useHead({ title: '程序管理 - 自助机后台管理系统' })
 
 const { $api } = useNuxtApp()
-const { notify } = useToast()
 const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/admin/upgrade/tasks', { default: () => null, $fetch: $api })
 
 // 发布表单已迁到二级页 /upgrade/publish：本页只做任务看板，
@@ -15,67 +14,20 @@ const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/adm
 const fmtWindow = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '不限')
 const pkgName = (url?: string) => (url ? url.split('/').pop() : '-')
 
-// ---------- 任务看板：状态筛选 + 分页 ----------
-const TASK_PAGE_SIZE = 10
-const taskFilter = ref<'all' | 'active' | 'success' | 'cancelled'>('all')
 const allTasks = computed<any[]>(() => tasksData.value?.data?.tasks ?? [])
-const filteredTasks = computed(() =>
-  taskFilter.value === 'all' ? allTasks.value : allTasks.value.filter((t: any) => t.status === taskFilter.value)
-)
-const taskPage = ref(1)
-const taskTotalPages = computed(() => Math.max(1, Math.ceil(filteredTasks.value.length / TASK_PAGE_SIZE)))
-const pagedTasks = computed(() => {
-  const start = (taskPage.value - 1) * TASK_PAGE_SIZE
-  return filteredTasks.value.slice(start, start + TASK_PAGE_SIZE)
+
+// 任务看板（筛选 / 分页 / 设备明细 / 取消）的通用逻辑在 composables/useTaskBoard.ts
+const {
+  pageSize, taskFilter, filteredTasks, taskPage, pagedTasks,
+  detail, detailFiltered, stageText, resultText, openDetail, cancelTask
+} = useTaskBoard({
+  tasks: allTasks,
+  refresh: refreshTasks,
+  base: '/api/admin/upgrade',
+  stageLabels: { check: '检查', download: '下载', install: '安装', verify: '校验', rollback: '回滚' },
+  resultLabels: { success: '成功', fail: '失败', rollback: '已回滚' },
+  cancelMessage: () => '已取消该升级任务'
 })
-watch(taskFilter, () => { taskPage.value = 1 })
-watch(allTasks, () => { if (taskPage.value > taskTotalPages.value) taskPage.value = taskTotalPages.value })
-
-// ---------- 看板数字：点击查看设备明细 ----------
-const detailOpen = ref(false)
-const detailTitle = ref('')
-const detailLoading = ref(false)
-const detailDevices = ref<any[]>([])
-const detailFilter = ref<'reached' | 'success' | 'failed'>('reached')
-
-const detailFiltered = computed(() => {
-  if (detailFilter.value === 'reached') return detailDevices.value
-  return detailDevices.value.filter((d: any) => d.category === detailFilter.value)
-})
-
-const STAGE_TEXT: Record<string, string> = { check: '检查', download: '下载', install: '安装', verify: '校验', rollback: '回滚' }
-const RESULT_TEXT: Record<string, string> = { success: '成功', fail: '失败', rollback: '已回滚' }
-const stageText = (s?: string) => STAGE_TEXT[s ?? ''] ?? (s || '-')
-const resultText = (r?: string) => RESULT_TEXT[r ?? ''] ?? (r || '-')
-
-// 由 el-popconfirm 触发，这里不再二次 confirm（原先 popconfirm + window.confirm 会连问两遍）
-async function cancelTask(t: any) {
-  try {
-    await $api(`/api/admin/upgrade/tasks/${t.id}`, { method: 'PATCH', body: { action: 'cancel' } })
-    notify('已取消该升级任务')
-    await refreshTasks()
-  } catch (e: any) {
-    notify(e?.data?.message ?? e?.message ?? '取消失败', false)
-  }
-}
-
-async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
-  detailFilter.value = scope
-  const label = scope === 'reached' ? '触达' : scope === 'success' ? '成功' : '失败'
-  detailTitle.value = `${label}设备 · ${task.id}`
-  detailOpen.value = true
-  detailLoading.value = true
-  detailDevices.value = []
-  try {
-    const res = await $api<any>(`/api/admin/upgrade/tasks/${encodeURIComponent(task.id)}/reports`)
-    if (res.code === 0) detailDevices.value = res.data.devices ?? []
-    else notify(res.message || '加载失败', false)
-  } catch (err: any) {
-    notify(err?.data?.message ?? err?.message ?? '加载失败', false)
-  } finally {
-    detailLoading.value = false
-  }
-}
 </script>
 
 <template>
@@ -167,7 +119,7 @@ async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
       <div class="pager">
         <el-pagination
           v-model:current-page="taskPage"
-          :page-size="TASK_PAGE_SIZE"
+          :page-size="pageSize"
           :total="filteredTasks.length"
           layout="total, prev, pager, next"
           background
@@ -176,14 +128,14 @@ async function openDetail(task: any, scope: 'reached' | 'success' | 'failed') {
       </div>
     </el-card>
 
-    <el-dialog v-model="detailOpen" :title="detailTitle" width="880px">
-      <el-radio-group v-model="detailFilter" style="margin-bottom: 10px;">
-        <el-radio-button value="reached">全部（{{ detailDevices.length }}）</el-radio-button>
-        <el-radio-button value="success">成功（{{ detailDevices.filter(d => d.category === 'success').length }}）</el-radio-button>
-        <el-radio-button value="failed">失败（{{ detailDevices.filter(d => d.category === 'failed').length }}）</el-radio-button>
+    <el-dialog v-model="detail.open" :title="detail.title" width="880px">
+      <el-radio-group v-model="detail.filter" style="margin-bottom: 10px;">
+        <el-radio-button value="reached">全部（{{ detail.devices.length }}）</el-radio-button>
+        <el-radio-button value="success">成功（{{ detail.devices.filter(d => d.category === 'success').length }}）</el-radio-button>
+        <el-radio-button value="failed">失败（{{ detail.devices.filter(d => d.category === 'failed').length }}）</el-radio-button>
       </el-radio-group>
 
-      <el-table :data="detailFiltered" size="small" stripe v-loading="detailLoading" empty-text="该分类下暂无设备" max-height="440">
+      <el-table :data="detailFiltered" size="small" stripe v-loading="detail.loading" empty-text="该分类下暂无设备" max-height="440">
         <el-table-column label="设备" min-width="220">
           <template #default="{ row }"><span class="mono">{{ row.deviceId }}</span></template>
         </el-table-column>

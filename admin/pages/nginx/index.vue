@@ -1,6 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ keepalive: true , help: '在不影响自助机使用的前提下（终端空闲时执行），差分更新前端静态内容、下发前端配置、控制前端服务。'})
 import { fmtTime } from '~/composables/useFormat'
+import { errText } from '~/composables/useApi'
 
 useHead({ title: '前端管理 - 自助机后台管理系统' })
 
@@ -11,9 +12,17 @@ const { data: tasksData, refresh: refreshTasks } = await useFetch<any>('/api/adm
 const devices = computed(() => statusData.value?.data?.devices ?? [])
 const tasks = computed<any[]>(() => tasksData.value?.data?.tasks ?? [])
 
-function errText(err: any, fallback: string) {
-  return err?.data?.message ?? err?.message ?? fallback
-}
+// 任务看板（筛选 / 分页 / 设备明细 / 取消）的通用逻辑在 composables/useTaskBoard.ts
+const {
+  pageSize, taskFilter, filteredTasks, taskPage, pagedTasks,
+  detail, detailFiltered, stageText, resultText, openDetail, cancelTask
+} = useTaskBoard({
+  tasks,
+  refresh: refreshTasks,
+  base: '/api/admin/nginx',
+  stageLabels: { deploy: '部署', check: '校验', reload: '热加载', restart: '重启', start: '启动', stop: '停止', command: '命令' },
+  resultLabels: { success: '成功', fail: '失败', pending: '进行中' }
+})
 
 const pkgName = (url?: string) => (url ? url.split('/').pop() : '-')
 /** 前端服务状态 → el-tag 类型（迁移时只取了 text，颜色一律按 enabled 给绿，未运行/未启用都显示绿色，会误导运维） */
@@ -56,71 +65,8 @@ async function runCommand(action: string) {
   }
 }
 
-// ---------- 任务取消 ----------
-async function cancelTask(id: string) {
-  try {
-    const res = await $api<any>(`/api/admin/nginx/tasks/${id}`, { method: 'PATCH', body: { action: 'cancel' } })
-    if (res.code === 0) {
-      notify(`任务 ${id} 已取消`)
-      await refreshTasks()
-    } else {
-      notify(res.message || '取消失败', false)
-    }
-  } catch (err: any) {
-    notify(errText(err, '取消失败'), false)
-  }
-}
-
 const taskTypeText: Record<string, string> = { web: 'web 前端', config: '配置文件', command: '控制命令' }
 
-// ---------- 任务看板：类型/状态筛选 + 分页 ----------
-const TASK_PAGE_SIZE = 10
-const taskFilter = ref('all')
-const filteredTasks = computed(() =>
-  taskFilter.value === 'all' ? tasks.value : tasks.value.filter((t: any) => t.status === taskFilter.value)
-)
-const taskPage = ref(1)
-const taskTotalPages = computed(() => Math.max(1, Math.ceil(filteredTasks.value.length / TASK_PAGE_SIZE)))
-const pagedTasks = computed(() => {
-  const start = (taskPage.value - 1) * TASK_PAGE_SIZE
-  return filteredTasks.value.slice(start, start + TASK_PAGE_SIZE)
-})
-watch(taskFilter, () => { taskPage.value = 1 })
-watch(tasks, () => { if (taskPage.value > taskTotalPages.value) taskPage.value = taskTotalPages.value })
-
-// ---------- 看板数字：点击查看设备明细 ----------
-const detail = reactive({
-  open: false,
-  loading: false,
-  title: '',
-  filter: 'reached' as 'reached' | 'success' | 'failed',
-  devices: [] as any[]
-})
-const detailFiltered = computed(() =>
-  detail.filter === 'reached' ? detail.devices : detail.devices.filter((d: any) => d.category === detail.filter)
-)
-const STAGE_TEXT: Record<string, string> = { deploy: '部署', check: '校验', reload: '热加载', restart: '重启', start: '启动', stop: '停止', command: '命令' }
-const RESULT_TEXT: Record<string, string> = { success: '成功', fail: '失败', pending: '进行中' }
-const stageText = (s?: string) => STAGE_TEXT[s ?? ''] ?? (s || '-')
-const resultText = (r?: string) => RESULT_TEXT[r ?? ''] ?? (r || '-')
-
-async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed') {
-  const label = scope === 'reached' ? '触达' : scope === 'success' ? '成功' : '失败'
-  detail.filter = scope
-  detail.title = `${label}设备 · ${task.id}`
-  detail.open = true
-  detail.loading = true
-  detail.devices = []
-  try {
-    const res = await $api<any>(`/api/admin/nginx/tasks/${encodeURIComponent(task.id)}/reports`)
-    if (res.code === 0) detail.devices = res.data.devices ?? []
-    else notify(res.message || '加载失败', false)
-  } catch (err: any) {
-    notify(errText(err, '加载失败'), false)
-  } finally {
-    detail.loading = false
-  }
-}
 </script>
 
 <template>
@@ -220,7 +166,7 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
         </el-table-column>
         <el-table-column label="触达" width="80">
           <template #default="{ row }">
-            <el-link type="primary" underline="never" @click="openTaskDetail(row, 'reached')">
+            <el-link type="primary" underline="never" @click="openDetail(row, 'reached')">
               {{ row.stats.reachedDevices }}<span v-if="row.stats.targetDevices" class="muted" style="font-size: 11px;">/{{ row.stats.targetDevices }}</span>
             </el-link>
           </template>
@@ -235,12 +181,12 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
         </el-table-column>
         <el-table-column label="成功" width="80">
           <template #default="{ row }">
-            <el-link type="success" underline="never" @click="openTaskDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
+            <el-link type="success" underline="never" @click="openDetail(row, 'success')">{{ row.stats.successDevices }}</el-link>
           </template>
         </el-table-column>
         <el-table-column label="失败" width="80">
           <template #default="{ row }">
-            <el-link type="danger" underline="never" @click="openTaskDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
+            <el-link type="danger" underline="never" @click="openDetail(row, 'failed')">{{ row.stats.failedDevices }}</el-link>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="130">
@@ -269,7 +215,7 @@ async function openTaskDetail(task: any, scope: 'reached' | 'success' | 'failed'
       <div class="pager">
         <el-pagination
           v-model:current-page="taskPage"
-          :page-size="TASK_PAGE_SIZE"
+          :page-size="pageSize"
           :total="filteredTasks.length"
           layout="total, prev, pager, next"
           background

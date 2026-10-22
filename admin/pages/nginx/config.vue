@@ -34,6 +34,7 @@
 </template>
 
 <script setup lang="ts">
+import { errText } from '~/composables/useApi'
 useHead({ title: '前端配置编辑' })
 
 const { notify } = useToast()
@@ -50,10 +51,6 @@ const source = ref('')
 const loading = ref(false)
 const applying = ref(false)
 
-function errMsg(e: any) {
-  return e?.data?.message ?? e?.data?.data?.message ?? e?.message ?? '操作失败'
-}
-
 async function loadConfig() {
   if (!deviceId.value) return
   loading.value = true
@@ -64,7 +61,7 @@ async function loadConfig() {
     source.value = r?.data?.source ?? ''
     if (!configText.value) notify('该设备暂无配置，可从空白开始编写', false)
   } catch (e: any) {
-    notify(errMsg(e), false)
+    notify(errText(e), false)
   } finally {
     loading.value = false
   }
@@ -88,7 +85,7 @@ async function applyConfig() {
     if (r.code !== 0) throw new Error(r.message || '下发失败')
     notify('配置任务已创建，终端空闲时校验并应用（校验失败会保留原配置）')
   } catch (e: any) {
-    notify(errMsg(e), false)
+    notify(errText(e), false)
   } finally {
     applying.value = false
   }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ keepalive: true , help: '全部注册终端及其实时状态。勾选设备后可批量分组，或直接下发升级任务与 nginx 命令（终端空闲时执行）。'})
 import { deviceLabel, fmtAgo, fmtTime } from '~/composables/useFormat'
+import { errText } from '~/composables/useApi'
 
 const { $api } = useNuxtApp()
 const showDeleted = ref(false)
@@ -16,7 +17,6 @@ useHead({ title: '设备台账 - 自助机后台管理系统' })
 
 const { notify } = useToast()
 const { confirm } = useConfirm()
-const errText = (err: any, fallback: string) => err?.data?.message ?? err?.message ?? fallback
 
 const PAGE_SIZE = 20
 
@@ -90,7 +90,7 @@ async function applyDeviceDelete(ids: string[], restore: boolean) {
     notify(`${restore ? '已恢复' : '已逻辑删除'} ${r?.data?.updated ?? ids.length} 台设备`)
     await refresh()
   } catch (e: any) {
-    notify(e?.data?.message ?? e?.message ?? '操作失败', false)
+    notify(errText(e, '操作失败'), false)
   }
 }
 
@@ -112,7 +112,7 @@ async function bulkSoftDelete(restore: boolean) {
     clearSelection()
     await refresh()
   } catch (e: any) {
-    notify(e?.data?.message ?? e?.message ?? '操作失败', false)
+    notify(errText(e, '操作失败'), false)
   } finally {
     bulkBusy.value = false
   }

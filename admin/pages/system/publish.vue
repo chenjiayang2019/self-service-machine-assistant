@@ -72,6 +72,7 @@
 </template>
 
 <script setup lang="ts">
+import { errText } from '~/composables/useApi'
 useHead({ title: '下发系统命令' })
 
 definePageMeta({
@@ -153,7 +154,7 @@ async function submit() {
     notify(`已向${scopeText}下发「${label}」，终端空闲时执行`)
     navigateTo('/system')
   } catch (e: any) {
-    notify(e?.data?.message ?? e?.message ?? '下发失败', false)
+    notify(errText(e, '下发失败'), false)
   } finally {
     busy.value = false
   }
