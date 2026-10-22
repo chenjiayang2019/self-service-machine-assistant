@@ -11,7 +11,7 @@ namespace ThisDLL.Plugin.Nginx
     /// 仅在自助机「无人使用」（宿主空闲判定）时执行，完成后通知全屏页面刷新并上报结果。
     /// 拉取模型与远程升级一致：终端主动轮询后台 /api/terminal/nginx/tasks。
     /// </summary>
-    public sealed class NginxTaskService : IDisposable
+    public sealed class NginxTaskService : IdleGatedTaskService, IDisposable
     {
         private const string NginxTasksCheck = "/api/terminal/plugin-tasks";
         private const string NginxReport = "/api/terminal/nginx/report";
@@ -48,10 +48,6 @@ namespace ThisDLL.Plugin.Nginx
         private string _message = "";
         private string _currentTaskId;
 
-        // 等待空闲日志的节流状态（仅循环线程访问，无需加锁）
-        private DateTime _lastWaitLogAt = DateTime.MinValue;
-        private string _lastWaitLogTaskId;
-
         public NginxTaskService(NginxConfig config, IPluginLogger logger, IPluginContext ctx, NginxManager nginxManager)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -60,6 +56,14 @@ namespace ThisDLL.Plugin.Nginx
             _nginxManager = nginxManager ?? throw new ArgumentNullException(nameof(nginxManager));
             _completedTasks = new TaskCompletionStore(
                 Path.Combine(_ctx.PluginDirectory, "completed-tasks.json"));
+
+            // 空闲门控的依赖交给共享骨架（基类构造函数不能引用 this，只能构造后注入）
+            InitIdleGate(
+                isIdle: () => _ctx.IsUserIdle(_config.IdleMinutes),
+                elapsedMinutes: () => _ctx.IdleMinutesElapsed(),
+                idleThresholdMinutes: () => _config.IdleMinutes,
+                setWaitingState: (taskId, message) => SetState("waiting", message, taskId),
+                logInfo: message => _logger.Info(message));
         }
 
         public void Start()
@@ -68,7 +72,7 @@ namespace ThisDLL.Plugin.Nginx
 
             // 循环恒启动：是否拉取任务由 _config.Enabled 门控，便于运行时热开启（修改 config.json 即生效）
             _cts = new CancellationTokenSource();
-            _loop = Task.Run(() => RunLoop(_cts.Token));
+            _loop = Task.Run(() => RunLoopAsync(_cts.Token));
             _logger.Info($"[NginxTaskService] 已启动（检测周期={_config.CheckIntervalSec}s，空闲阈值={_config.IdleMinutes}min，启用={_config.Enabled}）");
         }
 
@@ -90,7 +94,7 @@ namespace ThisDLL.Plugin.Nginx
             }
         }
 
-        private void SetState(string phase, string message = null, string taskId = null)
+        protected override void SetState(string phase, string message = null, string taskId = null)
         {
             lock (_stateLock)
             {
@@ -100,62 +104,36 @@ namespace ThisDLL.Plugin.Nginx
             }
         }
 
-        private async Task RunLoop(CancellationToken token)
+        // ---------- 共享骨架（IdleGatedTaskService）要的实现 ----------
+
+        protected override int CheckIntervalSec => _config.CheckIntervalSec;
+
+        protected override bool Enabled => _config.Enabled;
+
+        protected override string LogPrefix => "[NginxTaskService]";
+
+        protected override void LogInfo(string message) => _logger.Info(message);
+
+        protected override void LogError(string message, Exception ex) => _logger.Error(message, ex);
+
+        /// <summary>首轮：把 nginx 拉起来（首次进入启用态即启动，不等一个完整周期）</summary>
+        protected override Task OnFirstLoopAsync(CancellationToken token)
         {
-            var firstStart = true;
-
-            while (!token.IsCancellationRequested)
+            try
             {
-                try
+                if (!_nginxManager.Start())
                 {
-                    // 每轮重新读取私有配置：settings.html 保存后无需重启即可生效
-                    ReloadConfig();
-
-                    var rerunNow = false;
-                    if (_config.Enabled)
-                    {
-                        // 首次进入启用态即拉起 nginx 并立即检查一次任务（不等一个完整周期）
-                        if (firstStart)
-                        {
-                            firstStart = false;
-                            try
-                            {
-                                if (!_nginxManager.Start())
-                                {
-                                    _logger.Warning("[NginxTaskService] nginx 初始启动失败（详见日志），将在任务执行时重试");
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                _logger.Error("[NginxTaskService] nginx 初始启动异常", ex);
-                            }
-                        }
-
-                        rerunNow = await CheckAndProcessAsync(token);
-                    }
-                    else
-                    {
-                        SetState("idle", "插件未启用");
-                    }
-
-                    // rerunNow：空闲刚达标，立即重跑一轮（重新拉任务 + 完整校验），不再等一个检测周期
-                    var intervalMs = rerunNow ? 0 : Math.Max(5, _config.CheckIntervalSec) * 1000;
-                    await Task.Delay(intervalMs, token);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    _logger.Error("[NginxTaskService] 循环异常", ex);
-                    SetState("idle", $"循环异常：{ex.Message}");
-                    try { await Task.Delay(10_000, token); } catch { }
+                    _logger.Warning("[NginxTaskService] nginx 初始启动失败（详见日志），将在任务执行时重试");
                 }
             }
+            catch (Exception ex)
+            {
+                _logger.Error("[NginxTaskService] nginx 初始启动异常", ex);
+            }
+            return Task.CompletedTask;
         }
 
-        private void ReloadConfig()
+        protected override void ReloadConfig()
         {
             try
             {
@@ -167,7 +145,7 @@ namespace ThisDLL.Plugin.Nginx
             }
         }
 
-        private async Task<bool> CheckAndProcessAsync(CancellationToken token)
+        protected override async Task<bool> CheckAndProcessAsync(CancellationToken token)
         {
             var baseUrl = _ctx.ServerBaseUrl;
             if (string.IsNullOrEmpty(baseUrl))
@@ -201,22 +179,12 @@ namespace ThisDLL.Plugin.Nginx
                 }
             }
 
-            // 仅无人使用时执行
-            if (!_ctx.IsUserIdle(_config.IdleMinutes))
-            {
-                SetState("waiting", $"存在待执行任务 {task.Id}，等待自助机空闲（已空闲 {_ctx.IdleMinutesElapsed()} 分钟）", task.Id);
-                LogWaitingThrottled(task.Id);
-
-                // 本地每 2 秒查一次空闲（纯本地判定、不发请求），达标立刻返回 true，
-                // 由外层立即重跑一轮：重新拉任务并重走上面「已失败 / 已完成」两道守卫，
-                // 避免执行「等待期间已被后台取消」的任务。
-                // onProgress 每 30 秒刷新一次状态文案，否则页面上的「已空闲 X 分钟」会停在进入等待那一刻。
-                return await IdleWait.WaitUntilAsync(
-                    () => _ctx.IsUserIdle(_config.IdleMinutes),
-                    token,
-                    onProgress: () => SetState("waiting",
-                        $"存在待执行任务 {task.Id}，等待自助机空闲（已空闲 {_ctx.IdleMinutesElapsed()} 分钟）", task.Id));
-            }
+            // 仅无人使用时执行。门控逻辑在共享骨架里：等待期间本地 2 秒查一次、不发请求；
+            // 空闲刚达标返回 Rerun，由外层立即重跑一轮（重新拉任务 + 重走「已失败 / 已完成」守卫），
+            // 避免执行「等待期间已被后台取消」的任务。
+            var gate = await GateOnIdleAsync(task.Id, token);
+            if (gate == IdleGateResult.Rerun) return true;
+            if (gate == IdleGateResult.Cancelled) return false;
 
             SetState("executing", $"开始执行任务 {task.Id}（{task.Type}）", task.Id);
             _logger.Info($"[NginxTaskService] 开始执行任务 {task.Id}（类型={task.Type}）");
@@ -245,19 +213,6 @@ namespace ThisDLL.Plugin.Nginx
         /// 等待空闲的日志节流：同一任务只在首次进入等待时、以及其后每 5 分钟打一条。
         /// 原先是每个检测周期（30 秒）一条，无人值守一晚能刷出上千行，把真正有用的信息埋掉。
         /// </summary>
-        private void LogWaitingThrottled(string taskId)
-        {
-            var now = DateTime.Now;
-            if (string.Equals(_lastWaitLogTaskId, taskId, StringComparison.Ordinal)
-                && (now - _lastWaitLogAt).TotalMinutes < 5)
-            {
-                return;
-            }
-
-            _lastWaitLogTaskId = taskId;
-            _lastWaitLogAt = now;
-            _logger.Info($"[NginxTaskService] 任务 {taskId} 等待空闲（当前已空闲 {_ctx.IdleMinutesElapsed()} 分钟 < 阈值 {_config.IdleMinutes}）");
-        }
 
         private void MarkFailed(string taskId)
         {

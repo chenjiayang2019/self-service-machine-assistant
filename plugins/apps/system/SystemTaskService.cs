@@ -14,7 +14,7 @@ namespace ThisDLL.Plugin.SysMgr
     /// 中断类命令（重启程序/系统重启/关机）会终止当前进程，无法在同一任务内回传最终结果，
     /// 故采用「执行前写 pending.json 并上报 pending，下次启动首轮补报 verify/success」的约定。
     /// </summary>
-    public sealed class SystemTaskService : IDisposable
+    public sealed class SystemTaskService : IdleGatedTaskService, IDisposable
     {
         private const string SystemTasksCheck = "/api/terminal/plugin-tasks";
         private const string SystemReport = "/api/terminal/system/report";
@@ -50,10 +50,6 @@ namespace ThisDLL.Plugin.SysMgr
         private string _currentTaskId;
         private string _lastAction = "";
 
-        // 等待空闲日志的节流状态（仅循环线程访问，无需加锁）
-        private DateTime _lastWaitLogAt = DateTime.MinValue;
-        private string _lastWaitLogTaskId;
-
         /// <summary>
         /// 已执行任务的**持久化**记录。系统命令会让进程中断重启，进程内集合醒来就丢；
         /// 若执行结果上报又没到达控制中心，后台会继续下发同一任务 → 终端会反复重启/关机。
@@ -68,6 +64,14 @@ namespace ThisDLL.Plugin.SysMgr
             _ctx = ctx ?? throw new ArgumentNullException(nameof(ctx));
             _completedTasks = new TaskCompletionStore(
                 Path.Combine(_ctx.PluginDirectory, "completed-tasks.json"));
+
+            // 空闲门控的依赖交给共享骨架（基类构造函数不能引用 this，只能构造后注入）
+            InitIdleGate(
+                isIdle: () => _ctx.IsUserIdle(_config.IdleMinutes),
+                elapsedMinutes: () => _ctx.IdleMinutesElapsed(),
+                idleThresholdMinutes: () => _config.IdleMinutes,
+                setWaitingState: (taskId, message) => SetState("waiting", message, taskId),
+                logInfo: message => _logger.Info(message));
         }
 
         public void Start()
@@ -76,7 +80,7 @@ namespace ThisDLL.Plugin.SysMgr
 
             // 循环恒启动：是否拉取任务由 _config.Enabled 门控，便于运行时热开启（修改 config.json 即生效）
             _cts = new CancellationTokenSource();
-            _loop = Task.Run(() => RunLoop(_cts.Token));
+            _loop = Task.Run(() => RunLoopAsync(_cts.Token));
             _logger.Info($"[SystemTaskService] 已启动（检测周期={_config.CheckIntervalSec}s，空闲阈值={_config.IdleMinutes}min，启用={_config.Enabled}）");
         }
 
@@ -97,7 +101,7 @@ namespace ThisDLL.Plugin.SysMgr
             }
         }
 
-        private void SetState(string phase, string message = null, string taskId = null)
+        protected override void SetState(string phase, string message = null, string taskId = null)
         {
             lock (_stateLock)
             {
@@ -115,52 +119,26 @@ namespace ThisDLL.Plugin.SysMgr
             }
         }
 
-        private async Task RunLoop(CancellationToken token)
+        // ---------- 共享骨架（IdleGatedTaskService）要的实现 ----------
+
+        protected override int CheckIntervalSec => _config.CheckIntervalSec;
+
+        protected override bool Enabled => _config.Enabled;
+
+        protected override string LogPrefix => "[SystemTaskService]";
+
+        protected override void LogInfo(string message) => _logger.Info(message);
+
+        protected override void LogError(string message, Exception ex) => _logger.Error(message, ex);
+
+        /// <summary>首轮补报上次中断类命令（重启/关机）的执行结果</summary>
+        protected override Task OnFirstLoopAsync(CancellationToken token)
         {
-            var firstLoop = true;
-
-            while (!token.IsCancellationRequested)
-            {
-                try
-                {
-                    // 每轮重新读取私有配置：settings.html 保存后无需重启即可生效
-                    ReloadConfig();
-
-                    // 首轮先补报上一次中断类命令的执行结果（重启/关机后由本次启动确认）
-                    if (firstLoop)
-                    {
-                        firstLoop = false;
-                        ProcessPendingVerification();
-                    }
-
-                    var rerunNow = false;
-                    if (_config.Enabled)
-                    {
-                        rerunNow = await CheckAndProcessAsync(token);
-                    }
-                    else
-                    {
-                        SetState("idle", "插件未启用");
-                    }
-
-                    // 空闲刚达标时立即重跑一轮（重新拉任务并走完整校验），不再多等一个检测周期
-                    var intervalMs = rerunNow ? 0 : Math.Max(5, _config.CheckIntervalSec) * 1000;
-                    await Task.Delay(intervalMs, token);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    _logger.Error("[SystemTaskService] 循环异常", ex);
-                    SetState("idle", $"循环异常：{ex.Message}");
-                    try { await Task.Delay(10_000, token); } catch { }
-                }
-            }
+            ProcessPendingVerification();
+            return Task.CompletedTask;
         }
 
-        private void ReloadConfig()
+        protected override void ReloadConfig()
         {
             try
             {
@@ -249,7 +227,7 @@ namespace ThisDLL.Plugin.SysMgr
 
         // ---------- 任务拉取与执行 ----------
 
-        private async Task<bool> CheckAndProcessAsync(CancellationToken token)
+        protected override async Task<bool> CheckAndProcessAsync(CancellationToken token)
         {
             var baseUrl = _ctx.ServerBaseUrl;
             if (string.IsNullOrEmpty(baseUrl))
@@ -285,43 +263,16 @@ namespace ThisDLL.Plugin.SysMgr
                 return false;
             }
 
-            // 仅无人使用时执行（系统命令会中断业务，必须等待空闲）
-            if (!_ctx.IsUserIdle(_config.IdleMinutes))
-            {
-                SetState("waiting", $"存在待执行任务 {task.Id}，等待自助机空闲（已空闲 {_ctx.IdleMinutesElapsed()} 分钟）", task.Id);
-                LogWaitingThrottled(task.Id);
-
-                // 本地每 2 秒查一次空闲（纯本地判定、不发请求），达标立刻返回 true，
-                // 由外层立即重跑一轮：重新拉任务 + 重走上面的失败/已完成守卫，
-                // 避免执行「等待期间已被后台取消」的指令。
-                // onProgress 每 30 秒刷新一次状态文案，否则页面上的「已空闲 X 分钟」会停在进入等待那一刻。
-                return await IdleWait.WaitUntilAsync(
-                    () => _ctx.IsUserIdle(_config.IdleMinutes),
-                    token,
-                    onProgress: () => SetState("waiting",
-                        $"存在待执行任务 {task.Id}，等待自助机空闲（已空闲 {_ctx.IdleMinutesElapsed()} 分钟）", task.Id));
-            }
+            // 仅无人使用时执行（系统命令会中断业务，必须等待空闲）。
+            // 门控逻辑在共享骨架里：等待期间本地 2 秒查一次、不发请求；空闲刚达标返回 Rerun，
+            // 由外层立即重跑一轮（重新拉任务 + 重走上面的失败/已完成守卫），
+            // 避免执行「等待期间已被后台取消」的指令。
+            var gate = await GateOnIdleAsync(task.Id, token);
+            if (gate == IdleGateResult.Rerun) return true;
+            if (gate == IdleGateResult.Cancelled) return false;
 
             ExecuteCommandTask(baseUrl, deviceId, task);
             return false;
-        }
-
-        /// <summary>
-        /// 等待空闲的日志节流：同一任务只在首次进入等待时、以及其后每 5 分钟打一条。
-        /// 原先是每个检测周期（30 秒）一条，无人值守一晚能刷出上千行，把真正有用的信息埋掉。
-        /// </summary>
-        private void LogWaitingThrottled(string taskId)
-        {
-            var now = DateTime.Now;
-            if (string.Equals(_lastWaitLogTaskId, taskId, StringComparison.Ordinal)
-                && (now - _lastWaitLogAt).TotalMinutes < 5)
-            {
-                return;
-            }
-
-            _lastWaitLogTaskId = taskId;
-            _lastWaitLogAt = now;
-            _logger.Info($"[SystemTaskService] 任务 {taskId} 等待空闲（当前已空闲 {_ctx.IdleMinutesElapsed()} 分钟 < 阈值 {_config.IdleMinutes}）");
         }
 
         private void ExecuteCommandTask(string baseUrl, string deviceId, SystemTaskDto task)
