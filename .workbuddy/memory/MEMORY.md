@@ -37,6 +37,18 @@
 - 重建 `.output` 后**必须重启 node 服务**，否则旧 HTML 指向已删除的 chunk，全站 404：
   沙箱下用 `CODEBUDDY_SAFE_DELETE_ENABLED=0 node node_modules/nuxt/bin/nuxt.mjs build`（只放开构建缓存清理）；
   重启用 `Register-ScheduledTask SSM-Admin-Console` + `Start-ScheduledTask`（`Start-Process` 会被回收）。
+  - **`nohup ... &` 起的 admin 活不过一次 Bash 调用**（子进程被回收）；`:3000` 探活要用 `Start-ScheduledTask` 才稳。
+  - **`SSM-Admin-Console` 可能卡在 `Queued`**：任务 Settings `DisallowStartIfOnBatteries=True`，
+    电池供电时直接拒绝启动（agent 无权限改任务设置）。变通：在**同一次 Bash 调用内**
+    `node .output/server/index.mjs &` + 跑接口契约 + `kill $!`，进程不会跨调用被回收。
+  - **`e2e-upgrade-test.ps1` 会先杀 3000 上所有 `index.mjs`，包括计划任务起的那个** ⇒ 跑完 e2e 必须重启任务。
+- **本机 `dotnet` 只有 .NET 6 运行时、没有 SDK**（`dotnet --list-sdks` 为空）⇒ `verify.sh` 的
+  `[4] 终端构建` / `[5] 单元测试` 直接跑不了。纯 admin 前端改动不阻塞；**改 C# 前先装 SDK**。
+- **UI 实测工具链**：puppeteer 不在项目依赖里。装到
+  `C:\Users\LF202\.workbuddy\binaries\node\workspace`（`npm i puppeteer-core`），
+  `executablePath` 用 `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`（本机无 Chrome）。
+  `requestfailed` 的 **`net::ERR_ABORTED` 多半是 goto 连跳掐断 in-flight 请求的假阳性**（单页停留 4s 实测为 0），
+  统计 console 错误别用连跳计数。设备列表进详情是 `<NuxtLink>`，选择器用 `a[href^="/devices/"]`（非概览页的 `.id-link`）。
 
 ## 任务体系（2026-10-19 定稿）
 - 存储保持原样：升级/前端/系统各自一张表，不合并。
@@ -50,9 +62,82 @@
 
 ## ThisDLL 主程序（C# 终端侧）
 - HTTP=8081 / WS=8082，监听 `::`（IPv6 双栈）；外部 curl 取需 `curl -g "http://[::1]:8081/..."`。
-- 目标机主屏 2880×1800，程序按物理像素取 WorkingArea；窗口上限 `Settings.WindowMaxWidth/Height`（默认 1920×1200）。
+- **窗口尺寸（2026-10-22 重做）**：现场分辨率混装 + 125%/150% 缩放 ⇒ 统一走
+  `src/UI/Forms/WindowLayoutLogic.cs`（纯逻辑、无 Screen 依赖、可单测）。规则：按屏幕工作区
+  等比收敛到 **7:4**，默认占工作区 **88%**（`Settings.WindowAutoFit=true` / `WindowFitPercent=88`）。
+  **自适应模式忽略 settings 里的历史 WindowWidth/Height**（保留字段仅供 `WindowAutoFit=false` 时用）。
+  位置恢复必须过 `EnsureVisible`（越界⇒居中），否则换分辨率后窗口会整块跑到屏幕外、现场只会报"程序打不开"。
+  - ⚠️ **DPI 认知已修正（探针实测）**：SystemAware 下 `Screen.WorkingArea` 是**物理像素**
+    （本机 2880×1800@175% 实测报 2880×1800，不是逻辑 1920×1200）——旧结论「按工作区比例天然 DPI 无关」是错的。
+    **主窗口/弹窗的正确缩放 = `DeviceDpi / 96`**（跟随 Windows 显示缩放）；
+    弹窗（CountdownLayout v2）已改，**主窗口（WindowLayoutLogic）仍是旧的「工作区/1920」方案，
+    在 175% 屏上会比 Windows 标准小 14%，待迁移**。
+  - **字体 pt 绝不乘缩放系数**：pt 是物理单位，渲染自动随 DPI 放大；再乘就是双重缩放、文字挤爆容器。
+  - **`MaximumSize` 必须 ≥ `MinimumSize`**，否则 WinForms 抛异常、程序启动即崩。
+    极端小屏真会踩到：1024×768@150% ⇒ 工作区 683×512，按 7:4 算出 683×390 < 最小高 400。
+    已在 `KeepAspect` 守住并以单测锁定，别删那条用例。
+- 目标机主屏 2880×1800。旧行为"上限写死 1920×1200"在 2.8K 屏上只占 44% 面积，已废弃。
 - agent 实时抓 `/devices`：原始 TcpClient 发 `GET /devices`，Host 必须 `localhost` + `Api-Key: default-api-key`；别用 Invoke-WebRequest（遇 4xx 抛错）。
 - **持久化正确解法**：agent 拉起子进程（含 Start-Process）在调用结束被回收 ⇒ 用 PowerShell `Register-ScheduledTask`+`Start-ScheduledTask`（任务由 Schedule 服务托管，非 agent 子进程，跨调用存活）。管理员终端：`Restart-Service Schedule` 后 `Start-ScheduledTask SSM-Admin2`。用户本机双击 `publish\ThisDLL.exe` 即常驻；后台 `admin\start-admin.cmd` 起集群。
+
+## 空闲检测（2026-10-22 重做，别再退回消息过滤器）
+- 现场症状：任务日志 `等待空闲（当前已空闲 0 分钟 < 阈值 N）` 分钟数**恒定 0**、任务永不执行。
+- **不要用 `IMessageFilter` 当空闲判据**：主界面是 WebView2，输入由 `msedgewebview2.exe` 子进程处理、
+  宿主收不到；且 Chromium 为 hover 效果会**周期性回放 `WM_MOUSEMOVE`**，鼠标静止也刷新「最后输入」。
+- 正确判据：`GetLastInputInfo`（会话级硬件输入），实现见 `src/Core/Services/IdleTracker.cs` +
+  纯逻辑 `IdleLogic.cs`（可单测，15 个用例）。
+- 空闲时长 = **min(启动至今, 系统空闲, 页面心跳至今)**。启动至今那条**不能删**：
+  否则「机器空闲 3 小时 + 升级重启」会立刻执行待办 reboot → 重启循环。
+- `GetLastInputInfo` 的 `TickCount - dwTime` 必须 `unchecked((uint)...)`，32 位计数 49.7 天回绕，
+  int 直接相减会出负数、空闲瞬间归零。
+- 页面心跳 `POST /kiosk/activity` 链路**目前无前端调用**（`publish/wwwroot` 里 grep 不到），别指望兜底。
+- 若修完仍恒 0 ⇒ 真有持续硬件输入（触摸屏持续上报 / 无线鼠标漂移），用探针区分，不是判据问题。- **门控模型必须是电平语义，别改成"空闲达标→回调执行"**：边沿触发会漏掉「机器一直空闲、任务在空闲期间才下发」
+  的场景（永远等不到新的达标瞬间）⇒ 任务永不执行，且表现为"人一碰屏幕就执行了"，比原 bug 更难查。
+- 等空闲走 `src/PluginAbstractions/IdleWait.cs`（本地 2 秒轮询、不发请求），达标后 TaskService 的
+  `CheckAndProcessAsync` 返回 true → RunLoop 把间隔置 0 **立刻重跑一轮**（重新拉任务 + 重走已失败/已完成守卫），
+  延迟 30s→2s、后台压力不变。**不要改 `IPluginContext` 接口**——现场旧插件 DLL 混用会 TypeLoadException。
+- 等待日志已节流（同任务首次 + 每 5 分钟），别退回每周期一条。
+- 等待期间的状态文案靠 `WaitUntilAsync` 的 `onProgress`（默认 30 秒）刷新，
+  否则「已空闲 X 分钟」会停在进入等待那一刻；回调异常必须被吞掉，不得影响等待。
+
+## 不可逆操作（关机/系统重启）
+- **二次令牌必须在服务端校验**：`POST /api/admin/system/publish-command` 的 `reboot`/`shutdown`
+  要求请求头 `X-Confirm-Token`，服务端比对（`server/utils/admin-token.ts`，与中间件同一套解析）。
+  前端 ElMessageBox 只是交互引导，绕过它直接打接口照样 403。
+- **校验顺序：参数格式（400）→ 二次令牌（403）**。反了会让「scopeType 写错」报 403，
+  调用方误以为令牌问题；`test-admin-api.mjs` 已按 400 锁定。
+- 终端侧走 `IDangerousActionConfirmer`（可选接口）→ `DangerousActionCountdownForm`（右下角倒计时）。
+  **取消必须 MarkFailed + 上报 fail**，不能静默跳过（否则后台永远 active、下一轮再次命中）。
+- **确认窗倒计时用独立配置 `ConfirmCountdownSec`（默认 30）**，不要复用 `RebootDelaySec/ShutdownDelaySec`：
+  后者语义是「留给终端上报的时间」（现场配的是 15），复用会让现场只有 15 秒反应。
+- UI 版式踩过三次：竖排大数字（底部空 70px）→ 圆环包大数字（数字撑满、按钮直角）→ 竖条 + 大数字 + 圆角按钮。
+  **大字号数字不要用 Label**：Label 按行高算 PreferredHeight 再垂直居中，控件高度不足会**上下裁切**
+  （26pt 以上只剩一条弧）；改用自绘 `TextRenderer.DrawText` + `VerticalCenter | NoClipping`。
+  WinForms 单 Label 混不了字号，倒计时数字与说明必须拆两个控件，数字框固定宽度防位数变化时文字左右跳。
+- **任何终端窗口/弹窗都不许写死像素尺寸**：缩放一律 `CountdownLayout.ResolveScale(DeviceDpi)` =
+  **DeviceDpi / 96**（clamp 1.0~2.5），窗口、圆角、边距同比例缩放；**字体 pt 例外、绝不乘**
+  （pt 物理单位渲染自动随 DPI）。写死像素的后果是「2880 屏上只占 14.6%、1080p 上占 25%」。
+  注意 SystemAware 下 `Screen.WorkingArea` 是**物理像素**，别再拿它当逻辑像素折算。
+  `SSM_COUNTDOWN_SCALE` 环境变量供现场强制指定并排查。
+- **缩放 ≠ 布局自适应**：scale 只管整体大小，**文字框宽度必须由 `TextRenderer.MeasureText` 实测推导**，
+  否则长文案被 `AutoEllipsis` 切成省略号（用户会以为「没自适应」）。
+  `TextRenderer`(GDI) 测量值用于 `Label`(GDI+) 时要放宽 8%+10px，否则长文案差几像素就补点。
+  窗口宽度 = clamp(内容实测宽, 最小宽×scale, 工作区 85%)，按钮贴右、文字占剩余空间。
+- **自定义缩放的窗体必须 `AutoScaleMode = None`**：WinForms 默认 `Font` 自动缩放会按 DPI
+  **再缩一遍子控件**，而字体 pt 只按 DPI 走一次 ⇒ 双重缩放、比例失配、文字被裁。
+  96 DPI 下自动缩放是恒等变换，**本地永远复现不出来**，只有现场 125%/150% 才现形。
+  同理：大字号/多行文字**不要用 Label**（`PreferredHeight` 垂直居中在高度不足时必裁切），
+  用 `TextRenderer.DrawText` 自绘，`VerticalCenter | NoClipping`，矩形高度按实测给足。
+- **DPI 探针**：`C:\Users\LF202\.workbuddy\tmp\dpiprobe`（源码+可执行），拷到任何机器跑，
+  输出 `dpi-probe.txt`（各屏 Bounds/DeviceDpi/A-B 两组布局对比与结论建议）。
+  测尺寸的辅助程序**必须声明 `SetHighDpiMode(SystemAware)`**，否则被 DPI 虚拟化、测出来全是假的。
+
+## 给插件加新能力的正确姿势（重要）
+- **不要往 `IPluginContext` 加方法**：现场残留的旧插件 DLL 会因接口方法表不完整 TypeLoadException。
+  改为新增**独立可选接口**，插件用 `ctx as IXxx` 能力探测，拿不到就退化到旧行为。
+- **`AppPluginHost.ScopedContext` 必须显式实现/转发新接口**：插件拿到的是 ScopedContext
+  （不是 PluginContextAdapter），漏了这层转发，能力探测永远是 null——表现为「代码写了但就是不生效」，
+  且不报任何错。新增宿主能力时这两处要一起改：`PluginContextAdapter` + `ScopedContext`。
 
 ## 红外相机取数（实测确认，勿走弯路）
 - 内置 Windows Hello 红外头在 `KSCATEGORY_SENSOR_CAMERA`（非 VIDEO_CAMERA）⇒ DirectShow/OpenCV/VideoCapture 全拿不到。
@@ -73,3 +158,6 @@
 - **命令行的文本读写命令改中文源文件会变 mojibake/截断** —— 一律用 Edit/Write 工具或 git checkout 还原重做。
 - 推送会触发 `.git/hooks/pre-push` → `scripts/verify.sh --fast`：棘轮（原生 confirm / useToast 出口 / 原生标签选择器）
   挂了就推不上去，别想着 `--no-verify`（`install-hooks.sh` 就是为这个装的）。
+- **本机没有系统级 .NET SDK**。已装隔离 SDK：`C:\Users\LF202\.workbuddy\binaries\dotnet-sdk6`（6.0.428）。
+  用前 `export PATH="/c/Users/LF202/.workbuddy/binaries/dotnet-sdk6:$PATH"`，否则 `verify.sh` 的 `[4]` 直接 FAIL。
+  dotnet 的**中文输出是 GBK**：`iconv -f GBK -t UTF-8` 只能套在 dotnet 命令上，套到 `verify.sh`（UTF-8）会把日志搅成乱码并截断。
