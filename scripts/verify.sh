@@ -203,6 +203,19 @@ else
     warn "Node 版本低于 22，跳过数据库迁移测试（需要 --experimental-strip-types）"
   fi
 
+  # SQL 方言与同步桥（纯逻辑，不需要数据库）：PG/MySQL 驱动的正确性几乎全靠翻译层，
+  # 而本机没有实例可联调 —— 这两块必须由用例守住（桥接写错会整站卡死且无日志）。
+  if command -v node >/dev/null 2>&1; then
+    if OUT=$(node --experimental-strip-types admin/scripts/test-sql-dialect.mjs 2>&1); then
+      pass "SQL 方言与同步桥：$(echo "$OUT" | grep -E '^结果' | tail -1)"
+    else
+      fail "SQL 方言/同步桥用例失败（PG/MySQL 驱动可能翻译错）："
+      echo "$OUT" | grep -E '^FAIL|期望|实际' | head -8 | sed 's/^/           /'
+    fi
+  else
+    warn "未找到 node，跳过 SQL 方言测试"
+  fi
+
   # 控制中心类型检查：`nuxt build` 走 esbuild 转译，**不做类型检查**，
   # 所以类型错误会一直躺着不报错（历史上累积了 7 处：readBody 的 `Record | {}` 联合、
   # setHeader 的 string|number、node:sqlite 的 changes bigint）。这里显式跑一次 tsc。
