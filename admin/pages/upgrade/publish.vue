@@ -35,7 +35,7 @@
             <div v-else style="padding: 10px 0; text-align: left;">
               <div>
                 已上传：<b>{{ pkg.name }}</b>
-                <el-tag size="small" type="success" style="margin-left: 8px;">{{ fmtSize(pkg.size) }}</el-tag>
+                <el-tag size="small" type="success" style="margin-left: 8px;">{{ fmtPackageSize(pkg.size) }}</el-tag>
               </div>
               <div class="muted mono" style="font-size: 12px; margin-top: 4px;">SHA-256: {{ pkg.sha256 }}</div>
               <el-button link type="primary" size="small" style="margin-top: 4px;" @click.stop="resetPkg">重新选择</el-button>
@@ -86,65 +86,28 @@
 </template>
 
 <script setup lang="ts">
-import { errText } from '~/composables/useApi'
+import { fmtPackageSize } from '~/composables/useFormat'
 useHead({ title: '发布程序升级' })
 
 const { notify } = useToast()
-const api = (useNuxtApp() as any).$api as any
 
 definePageMeta({ help: '上传升级包并创建升级任务。任务创建后由终端在空闲时执行；强更任务忽略时间窗立即执行。' })
 
-const form = reactive({
-  version: '',
-  releaseNote: '',
-  scopeType: 'deviceIds' as 'deviceIds' | 'groups' | 'all',
-  deviceIds: [] as string[],
-  groups: [] as string[],
-  forceUpgrade: false,
-  windowStart: '',
-  windowEnd: ''
-})
-
-const pkg = ref<{ name: string; packageUrl: string; sha256: string; size: number } | null>(null)
-const uploading = ref(false)
-const busy = ref(false)
-
-const { data: devicesData } = await useFetch<any>('/api/admin/devices', { default: () => null, $fetch: api })
-const { data: groupNamesData } = await useFetch<any>('/api/admin/devices/groups', { default: () => null, $fetch: api })
-
-const devices = computed<any[]>(() => devicesData.value?.data?.devices ?? [])
-const groupNames = computed<string[]>(() => groupNamesData.value?.data ?? [])
-
-const canSubmit = computed(() => {
-  return !!(form.version.trim() && pkg.value && (form.scopeType === 'all' || form.deviceIds.length || form.groups.length))
-})
-
-function fmtSize(n: any) {
-  const v = Number(n ?? 0)
-  return v > 0 ? `${(v / 1024 / 1024).toFixed(2)} MB` : '未知大小'
-}
-
-function resetPkg() {
-  pkg.value = null
-}
-
-async function doUpload(opt: any) {
-  const file = opt?.file
-  if (!file) return
-  uploading.value = true
-  try {
-    const fd = new FormData()
-    fd.append('file', file, file.name)
-    const r: any = await api('/api/admin/upgrade/upload', { method: 'POST', body: fd })
-    const d = r?.data ?? r
-    pkg.value = { name: file.name, packageUrl: d.packageUrl, sha256: d.sha256, size: d.size ?? file.size }
-    notify('升级包已上传')
-  } catch (e: any) {
-    notify(errText(e, '上传失败'), false)
-  } finally {
-    uploading.value = false
+// 范围选择与发布请求：composables/usePublishForm.ts（三个发布页共用）
+const { form, devices, groupNames, scopeReady, applyScope, send, busy } = await usePublishForm({
+  defaultScope: 'deviceIds',
+  extra: {
+    version: '',
+    releaseNote: '',
+    forceUpgrade: false,
+    windowStart: '',
+    windowEnd: ''
   }
-}
+})
+// 升级包上传：composables/usePackageUpload.ts（与前端网页包共用）
+const { pkg, doUpload, resetPkg } = usePackageUpload('/api/admin/upgrade/upload', { toast: '升级包已上传' })
+
+const canSubmit = computed(() => !!(form.version.trim() && pkg.value && scopeReady.value))
 
 function toIso(v: any): string | undefined {
   if (!v) return undefined
@@ -154,33 +117,26 @@ function toIso(v: any): string | undefined {
 
 async function submit() {
   if (!pkg.value) { notify('请先上传升级包', false); return }
-  busy.value = true
-  try {
-    const payload: Record<string, any> = {
-      version: form.version.trim(),
-      packageUrl: pkg.value.packageUrl,
-      sha256: pkg.value.sha256,
-      size: pkg.value.size,
-      scopeType: form.scopeType,
-      forceUpgrade: form.forceUpgrade,
-      releaseNote: form.releaseNote
-    }
-    if (form.scopeType === 'deviceIds') payload.deviceIds = form.deviceIds
-    if (form.scopeType === 'groups') payload.groups = form.groups
-    const ws = toIso(form.windowStart)
-    const we = toIso(form.windowEnd)
-    if (ws) payload.windowStart = ws
-    if (we) payload.windowEnd = we
-
-    const r: any = await api('/api/admin/upgrade/publish', { method: 'POST', body: payload })
-    if (r.code !== 0) throw new Error(r.message || '发布失败')
-    notify(`升级任务 ${r?.data?.id ?? ''} 已创建`)
-    navigateTo('/upgrade')
-  } catch (e: any) {
-    notify(errText(e, '发布失败'), false)
-  } finally {
-    busy.value = false
+  const payload: Record<string, any> = {
+    version: form.version.trim(),
+    packageUrl: pkg.value.packageUrl,
+    sha256: pkg.value.sha256,
+    size: pkg.value.size,
+    forceUpgrade: form.forceUpgrade,
+    releaseNote: form.releaseNote
   }
+  applyScope(payload)
+  const ws = toIso(form.windowStart)
+  const we = toIso(form.windowEnd)
+  if (ws) payload.windowStart = ws
+  if (we) payload.windowEnd = we
+
+  await send(payload, {
+    url: '/api/admin/upgrade/publish',
+    successText: '升级任务 {id} 已创建',
+    redirect: '/upgrade',
+    fallbackError: '发布失败'
+  })
 }
 </script>
 

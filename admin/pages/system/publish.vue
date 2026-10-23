@@ -72,16 +72,13 @@
 </template>
 
 <script setup lang="ts">
-import { errText } from '~/composables/useApi'
 useHead({ title: '下发系统命令' })
 
 definePageMeta({
   help: '向终端下发系统级命令（重启程序 / 系统重启 / 关机）。命令在终端空闲时执行，重启与关机不可撤销。'
 })
 
-const { notify } = useToast()
 const { promptToken } = useConfirmToken()
-const api = (useNuxtApp() as any).$api as any
 
 const ACTIONS = {
   'restart-program': '重启自助机程序',
@@ -89,20 +86,11 @@ const ACTIONS = {
   shutdown: '关机'
 } as const
 
-const form = reactive({
-  action: 'restart-program' as keyof typeof ACTIONS,
-  scopeType: 'all' as 'deviceIds' | 'groups' | 'all',
-  deviceIds: [] as string[],
-  groups: [] as string[]
+// 范围选择与发布请求：composables/usePublishForm.ts（三个发布页共用）
+const { form, devices, groupNames, scopeReady, applyScope, send, busy } = await usePublishForm({
+  defaultScope: 'all',
+  extra: { action: 'restart-program' as keyof typeof ACTIONS }
 })
-
-const busy = ref(false)
-
-const { data: devicesData } = await useFetch<any>('/api/admin/devices', { default: () => null, $fetch: api })
-const { data: groupNamesData } = await useFetch<any>('/api/admin/devices/groups', { default: () => null, $fetch: api })
-
-const devices = computed<any[]>(() => devicesData.value?.data?.devices ?? [])
-const groupNames = computed<string[]>(() => groupNamesData.value?.data ?? [])
 
 const actionHint = computed(() => {
   if (form.action === 'reboot') return '系统重启：终端整机重启，自助机服务随后自动拉起；执行中业务中断'
@@ -110,11 +98,8 @@ const actionHint = computed(() => {
   return '重启自助机程序：仅重启本程序，不重启整机；通常用于程序卡死时恢复'
 })
 
-const canSubmit = computed(() => {
-  if (form.scopeType === 'all') return true
-  if (form.scopeType === 'deviceIds') return form.deviceIds.length > 0
-  return form.groups.length > 0
-})
+// 系统命令没有包/版本等前置条件，可提交只由范围决定（scopeReady 见 usePublishForm）
+const canSubmit = computed(() => scopeReady.value)
 
 async function submit() {
   const label = ACTIONS[form.action]
@@ -143,21 +128,16 @@ async function submit() {
     headers['X-Confirm-Token'] = token
   }
 
-  busy.value = true
-  try {
-    const payload: Record<string, any> = { action: form.action, scopeType: form.scopeType }
-    if (form.scopeType === 'deviceIds') payload.deviceIds = form.deviceIds
-    if (form.scopeType === 'groups') payload.groups = form.groups
+  const payload: Record<string, any> = { action: form.action }
+  applyScope(payload)
 
-    const r: any = await api('/api/admin/system/publish-command', { method: 'POST', body: payload, headers })
-    if (r.code !== 0) throw new Error(r.message || '下发失败')
-    notify(`已向${scopeText}下发「${label}」，终端空闲时执行`)
-    navigateTo('/system')
-  } catch (e: any) {
-    notify(errText(e, '下发失败'), false)
-  } finally {
-    busy.value = false
-  }
+  await send(payload, {
+    url: '/api/admin/system/publish-command',
+    headers,
+    successText: `已向${scopeText}下发「${label}」，终端空闲时执行`,
+    redirect: '/system',
+    fallbackError: '下发失败'
+  })
 }
 </script>
 

@@ -41,6 +41,12 @@ export const fmtBytes = (bytes?: number) => {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
+/** 发布页上传包的大小文案（0 / 缺失显示「未知大小」） */
+export const fmtPackageSize = (n: unknown) => {
+  const v = Number(n ?? 0)
+  return v > 0 ? `${(v / 1024 / 1024).toFixed(2)} MB` : '未知大小'
+}
+
 /** 设备显示名：优先使用终端上报的名称，无名称时回落设备 ID */
 export const deviceLabel = (device: { deviceId?: string; deviceName?: string }) =>
   device?.deviceName?.trim() || device?.deviceId || '-'

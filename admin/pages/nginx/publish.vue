@@ -35,7 +35,7 @@
             <div v-else style="padding: 10px 0; text-align: left;">
               <div>
                 已上传：<b>{{ pkg.name }}</b>
-                <el-tag size="small" type="success" style="margin-left: 8px;">{{ fmtSize(pkg.size) }}</el-tag>
+                <el-tag size="small" type="success" style="margin-left: 8px;">{{ fmtPackageSize(pkg.size) }}</el-tag>
               </div>
               <div class="muted mono" style="font-size: 12px; margin-top: 4px;">SHA-256: {{ pkg.sha256 }}</div>
               <div v-if="diffText" style="margin-top: 4px;">
@@ -65,82 +65,50 @@
 </template>
 
 <script setup lang="ts">
-import { errText } from '~/composables/useApi'
+import { fmtPackageSize } from '~/composables/useFormat'
 useHead({ title: '发布网页包' })
 
 const { notify } = useToast()
-const api = (useNuxtApp() as any).$api as any
 
 definePageMeta({ help: '上传前端包并创建部署任务。部署在终端空闲时执行；服务端按上次清单做差异化，只传输变化部分。' })
 
-const form = reactive({
-  version: '',
-  scopeType: 'deviceIds' as 'deviceIds' | 'all',
-  deviceIds: [] as string[]
-})
-
-const pkg = ref<{ name: string; packageUrl: string; sha256: string; size: number } | null>(null)
 const diff = reactive({ added: 0, changed: 0, removed: 0 })
-const busy = ref(false)
 
-const { data: devicesData } = await useFetch<any>('/api/admin/devices', { default: () => null, $fetch: api })
-const devices = computed<any[]>(() => devicesData.value?.data?.devices ?? [])
-
-const canSubmit = computed(() => {
-  return !!(form.version.trim() && pkg.value && (form.scopeType === 'all' || form.deviceIds.length))
+// 范围选择与发布请求：composables/usePublishForm.ts（三个发布页共用；nginx 不支持按分组）
+const { form, devices, scopeReady, applyScope, send, busy } = await usePublishForm({
+  defaultScope: 'deviceIds',
+  extra: { version: '' }
 })
-
-const diffText = computed(() => diff.added || diff.changed || diff.removed)
-
-function fmtSize(n: any) {
-  const v = Number(n ?? 0)
-  return v > 0 ? `${(v / 1024 / 1024).toFixed(2)} MB` : '未知大小'
-}
-
-function resetPkg() {
-  pkg.value = null
-  diff.added = diff.changed = diff.removed = 0
-}
-
-async function doUpload(opt: any) {
-  const file = opt?.file
-  if (!file) return
-  try {
-    const fd = new FormData()
-    fd.append('file', file, file.name)
-    const r: any = await api('/api/admin/nginx/upload', { method: 'POST', body: fd })
-    const d = r?.data ?? r
-    pkg.value = { name: file.name, packageUrl: d.packageUrl, sha256: d.sha256, size: d.size ?? file.size }
+// 前端包上传：composables/usePackageUpload.ts（与升级包共用，多带一份差分统计）
+const { pkg, doUpload, resetPkg } = usePackageUpload('/api/admin/nginx/upload', {
+  toast: '前端包已上传',
+  onDone: (d: any) => {
     diff.added = d.diff?.addedCount ?? 0
     diff.changed = d.diff?.changedCount ?? 0
     diff.removed = d.diff?.removedCount ?? 0
-    notify('前端包已上传')
-  } catch (e: any) {
-    notify(errText(e, '上传失败'), false)
-  }
-}
+  },
+  onReset: () => { diff.added = diff.changed = diff.removed = 0 }
+})
+
+const canSubmit = computed(() => !!(form.version.trim() && pkg.value && scopeReady.value))
+
+const diffText = computed(() => diff.added || diff.changed || diff.removed)
 
 async function submit() {
   if (!pkg.value) { notify('请先上传前端包', false); return }
-  busy.value = true
-  try {
-    const payload: Record<string, any> = {
-      version: form.version.trim(),
-      packageUrl: pkg.value.packageUrl,
-      sha256: pkg.value.sha256,
-      scopeType: form.scopeType
-    }
-    if (form.scopeType === 'deviceIds') payload.deviceIds = form.deviceIds
-
-    const r: any = await api('/api/admin/nginx/publish-web', { method: 'POST', body: payload })
-    if (r.code !== 0) throw new Error(r.message || '发布失败')
-    notify(`部署任务 ${r?.data?.id ?? ''} 已创建`)
-    navigateTo('/nginx')
-  } catch (e: any) {
-    notify(errText(e, '发布失败'), false)
-  } finally {
-    busy.value = false
+  const payload: Record<string, any> = {
+    version: form.version.trim(),
+    packageUrl: pkg.value.packageUrl,
+    sha256: pkg.value.sha256
   }
+  applyScope(payload)
+
+  await send(payload, {
+    url: '/api/admin/nginx/publish-web',
+    successText: '部署任务 {id} 已创建',
+    redirect: '/nginx',
+    fallbackError: '发布失败'
+  })
 }
 </script>
 
