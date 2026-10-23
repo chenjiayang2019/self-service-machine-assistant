@@ -3,7 +3,7 @@ import { parseTaskScopeType } from '../../../utils/task-scope'
 import { createSystemTask, type SystemTask } from '../../../utils/store'
 import { resolveAdminToken, safeEqual } from '../../../utils/admin-token'
 
-const ACTIONS = ['restart-program', 'reboot', 'shutdown'] as const
+const ACTIONS = ['restart-program', 'reboot', 'shutdown', 'screenshot'] as const
 
 /**
  * 不可逆命令：除常规 Bearer 鉴权外，**必须再提交一次管理令牌**（请求头 X-Confirm-Token）。
@@ -28,6 +28,11 @@ export default defineEventHandler(async (event) => {
   // scopeType 必填且只能是 all/deviceIds/groups：拼错不再静默按「全部终端」下发（见 utils/task-scope.ts）
   // 注意顺序：**参数格式校验必须排在二次令牌之前**。否则「scopeType 写错」会先返回 403，
   // 调用方会误以为是自己令牌不对，而实际是参数问题（接口契约测试已按 400 锁定这条）。
+  // 截图是精准诊断动作，只允许单台下发（防止误触对全部终端连拍）。
+  if (action === 'screenshot' && body?.scopeType !== 'deviceIds')
+  {
+    throw fail(400, '远程截屏仅支持「指定设备」范围（单台下发）')
+  }
   const scopeType = parseTaskScopeType(body?.scopeType)
   const deviceIds = Array.isArray(body?.deviceIds) ? body.deviceIds.map(String).filter(Boolean) : []
   const groups = Array.isArray(body?.groups) ? body.groups.map(String).filter(Boolean) : []

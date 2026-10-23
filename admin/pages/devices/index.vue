@@ -18,6 +18,30 @@ useHead({ title: '设备台账 - 自助机后台管理系统' })
 const { notify } = useToast()
 const { confirm } = useConfirm()
 
+// ---------- 远程截屏（单台下发，立即执行不过空闲门控） ----------
+const screenshotBusy = reactive(new Set<string>())
+async function sendScreenshot(d: any) {
+  if (screenshotBusy.has(d.deviceId)) return
+  screenshotBusy.add(d.deviceId)
+  try
+  {
+    var r: any = await $api('/api/admin/system/publish-command', {
+      method: 'POST',
+      body: { action: 'screenshot', scopeType: 'deviceIds', deviceIds: [d.deviceId] }
+    })
+    if (r.code !== 0) throw new Error(r.message || '下发失败')
+    notify(`已向「${d.deviceName || d.deviceId}」下发截屏指令，稍后在设备详情页查看`)
+  }
+  catch (e: any)
+  {
+    notify(e?.data?.message ?? e?.message ?? '截屏指令下发失败', false)
+  }
+  finally
+  {
+    screenshotBusy.delete(d.deviceId)
+  }
+}
+
 const PAGE_SIZE = 20
 
 const all = computed<any[]>(() => data.value?.data?.devices ?? [])
@@ -321,9 +345,12 @@ async function publishUpgrade() {
           </template>
         </el-table-column>
         <el-table-column prop="reportCount" label="上报条数" width="90" />
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column label="操作" width="190" fixed="right">
           <template #default="{ row: d }">
             <NuxtLink :to="`/devices/${d.deviceId}`" style="color: var(--primary); margin-right: 8px;">详情</NuxtLink>
+            <el-button v-if="!d.deletedAt" link type="primary" size="small"
+                       :loading="screenshotBusy.has(d.deviceId)"
+                       @click="sendScreenshot(d)">截屏</el-button>
             <el-button v-if="!d.deletedAt" link type="danger" size="small" @click="softDeleteOne(d)">逻辑删除</el-button>
             <el-button v-else link type="primary" size="small" @click="restoreOne(d)">恢复</el-button>
           </template>

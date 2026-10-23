@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net6.0-windows</TargetFramework>
+    <!-- 远程截屏（screenshot 任务）需要 CopyFromScreen/Screen；宿主 ALC 已加载 WinForms，版本一致 -->
+    <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>SystemPlugin</AssemblyName>
     <RootNamespace>ThisDLL.Plugin.SysMgr</RootNamespace>
     <Nullable>disable</Nullable>

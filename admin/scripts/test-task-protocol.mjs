@@ -24,6 +24,7 @@ check('nginx: command + success ⇒ 完成', () => assert.equal(isTaskCompleted(
 check('nginx: verify + success ⇒ 未完成（不是它的成功阶段）', () => assert.equal(isTaskCompleted('nginx', 'verify', 'success'), false))
 
 check('system: verify + success ⇒ 完成', () => assert.equal(isTaskCompleted('system', 'verify', 'success'), true))
+check('system: screenshot + success ⇒ 完成（远程截屏上传即终态）', () => assert.equal(isTaskCompleted('system', 'screenshot', 'success'), true))
 check('system: install + success ⇒ 未完成', () => assert.equal(isTaskCompleted('system', 'install', 'success'), false))
 check('system: command + success ⇒ 未完成', () => assert.equal(isTaskCompleted('system', 'command', 'success'), false))
 

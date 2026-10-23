@@ -27,6 +27,34 @@ const sysSummary = computed(() => {
   return `CPU ${pct(s.cpuUsage)} · 内存 ${pct(s.memUsage)} · 磁盘剩余 ${disk} · 运行 ${up}`
 })
 
+// ---------- 远程截屏：最近几张诊断快照（台账页「截屏」按钮下发指令，终端截屏上传） ----------
+const screenshots = ref<Array<{ name: string, taskId: string, createdAt: string, url: string }>>([])
+const shotsLoading = ref(false)
+const preview = ref('')
+var shotsVersion = 0
+
+async function loadScreenshots() {
+  if (!deviceId.value) return
+  var v = ++shotsVersion
+  shotsLoading.value = true
+  try
+  {
+    var r: any = await $api(`/api/admin/system/screenshots/${encodeURIComponent(deviceId.value)}`)
+    if (v !== shotsVersion) return
+    screenshots.value = r?.data?.items ?? []
+  }
+  catch (e: any)
+  {
+    if (v === shotsVersion) screenshots.value = []
+  }
+  finally
+  {
+    if (v === shotsVersion) shotsLoading.value = false
+  }
+}
+
+onMounted(loadScreenshots)
+
 const { notify } = useToast()
 
 /** 模块状态 → el-tag 类型（与概览页同一套口径：online/warning/error） */
@@ -193,6 +221,26 @@ onMounted(() => loadHistory(1))
       </div>
     </el-card>
 
+    <el-card shadow="never" class="mb">
+      <template #header>
+        <div class="card-head">
+          <span class="title">最近截图</span>
+          <span class="muted">台账页「截屏」按钮下发指令，终端截屏回传，最多保留 5 张</span>
+          <span style="flex: 1"></span>
+          <el-button size="small" :loading="shotsLoading" @click="loadScreenshots">刷新</el-button>
+        </div>
+      </template>
+      <el-empty v-if="!shotsLoading && !screenshots.length" description="暂无截图" :image-size="70" />
+      <div v-else class="shots">
+        <div v-for="s in screenshots" :key="s.name" class="shot">
+          <img :src="s.url" :alt="s.createdAt" loading="lazy" @click="preview = s.url" />
+          <div class="shot-meta mono">{{ s.createdAt }} · 任务 {{ s.taskId }}</div>
+        </div>
+      </div>
+    </el-card>
+
+    <el-image-viewer v-if="preview" :url-list="[preview]" @close="preview = ''" />
+
     <el-card v-if="data && data.code === 404" shadow="never">
       <el-empty description="设备不存在" :image-size="90" />
     </el-card>
@@ -216,4 +264,8 @@ onMounted(() => loadHistory(1))
 .pager { display: flex; justify-content: flex-end; margin-top: 12px; }
 .mono { font-family: ui-monospace, monospace; font-size: 12px; }
 .muted { color: var(--muted, #94a3b8); }
+.shots { display: flex; flex-wrap: wrap; gap: 12px; }
+.shot { width: 340px; cursor: zoom-in; }
+.shot img { width: 100%; border: 1px solid var(--border, #e5e7eb); border-radius: 4px; display: block; }
+.shot-meta { margin-top: 4px; font-size: 11px; color: var(--muted, #94a3b8); }
 </style>

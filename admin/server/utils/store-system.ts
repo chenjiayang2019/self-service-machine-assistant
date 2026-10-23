@@ -16,7 +16,7 @@ export interface SystemTask {
   sha256?: string
   size?: number
   configText?: string
-  action?: 'restart-program' | 'reboot' | 'shutdown'
+  action?: 'restart-program' | 'reboot' | 'shutdown' | 'screenshot'
   scope: {
     type: 'all' | 'deviceIds' | 'groups'
     deviceIds?: string[]

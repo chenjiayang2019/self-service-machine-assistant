@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Windows.Forms;
 using ThisDLL.Plugin.Abstractions;
 
 namespace ThisDLL.Plugin.SysMgr
@@ -23,6 +26,10 @@ namespace ThisDLL.Plugin.SysMgr
         private const string ActionRestartProgram = "restart-program";
         private const string ActionReboot = "reboot";
         private const string ActionShutdown = "shutdown";
+        private const string ActionScreenshot = "screenshot";
+
+        /// <summary>截图上传端点（PNG 原始字节，terminal-key 鉴权）</summary>
+        private const string ScreenshotUpload = "/api/terminal/system/screenshots";
 
         // 直连控制中心，禁用系统代理（与 StatusReportService 同理：绝对 URI 形式会被部分服务端误判为页面路径）
         private static readonly HttpClient HttpClient = new(PluginTerminalAuth.CreateHandler())
@@ -263,6 +270,14 @@ namespace ThisDLL.Plugin.SysMgr
                 return false;
             }
 
+            // 截图任务**立即执行、跳过空闲门控**：运维要看的就是当前画面，等空闲反而失去意义；
+            // 只读、不中断业务、无窗口确认（与关机/重启的语义相反）。
+            if (string.Equals(task.Action, ActionScreenshot, StringComparison.OrdinalIgnoreCase))
+            {
+                await ExecuteScreenshotAsync(baseUrl, deviceId, task, token);
+                return false;
+            }
+
             // 仅无人使用时执行（系统命令会中断业务，必须等待空闲）。
             // 门控逻辑在共享骨架里：等待期间本地 2 秒查一次、不发请求；空闲刚达标返回 Rerun，
             // 由外层立即重跑一轮（重新拉任务 + 重走上面的失败/已完成守卫），
@@ -271,11 +286,11 @@ namespace ThisDLL.Plugin.SysMgr
             if (gate == IdleGateResult.Rerun) return true;
             if (gate == IdleGateResult.Cancelled) return false;
 
-            ExecuteCommandTask(baseUrl, deviceId, task);
+            await ExecuteCommandTask(baseUrl, deviceId, task);
             return false;
         }
 
-        private void ExecuteCommandTask(string baseUrl, string deviceId, SystemTaskDto task)
+        private async Task ExecuteCommandTask(string baseUrl, string deviceId, SystemTaskDto task)
         {
             var action = (task.Action ?? "").Trim().ToLowerInvariant();
             lock (_stateLock) { _lastAction = action; }
@@ -307,6 +322,9 @@ namespace ThisDLL.Plugin.SysMgr
                     break;
                 case ActionShutdown:
                     ExecuteShutdownCommand(baseUrl, deviceId, task, reboot: false);
+                    break;
+                case ActionScreenshot:
+                    await ExecuteScreenshotAsync(baseUrl, deviceId, task, CancellationToken.None);
                     break;
                 default:
                     var unknownMsg = $"不支持的系统命令：{action}";
@@ -451,6 +469,62 @@ namespace ThisDLL.Plugin.SysMgr
                 SetState("failed", $"{actionText}异常：{ex.Message}", task.Id);
                 MarkFailed(task.Id);
                 Report(baseUrl, deviceId, task, "command", "fail", $"{actionText}异常：{ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 远程截屏：截主屏 → PNG → 上传后台 → 上报。
+        ///
+        /// 与关机/重启的关键差异：**立即执行**（跳过空闲门控，运维要看的就是当前画面）、
+        /// 不需要现场确认（只读、无窗口）、上传成功即终态（stage=screenshot）。
+        /// 截图用主屏物理分辨率：SystemAware 下 Bounds 是物理像素，CopyFromScreen 直接可用。
+        /// </summary>
+        private async Task ExecuteScreenshotAsync(string baseUrl, string deviceId, SystemTaskDto task, CancellationToken token)
+        {
+            SetState("executing", "正在截取屏幕画面", task.Id);
+            _logger.Info($"[SystemTaskService] 执行远程截屏（任务 {task.Id}）");
+
+            try
+            {
+                var bounds = Screen.PrimaryScreen.Bounds;
+                using var bmp = new Bitmap(bounds.Width, bounds.Height);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.CopyFromScreen(bounds.X, bounds.Y, 0, 0, bounds.Size);
+                }
+
+                using var ms = new MemoryStream();
+                bmp.Save(ms, ImageFormat.Png);
+                var png = ms.ToArray();
+
+                SetState("uploading", "正在上传截图", task.Id);
+
+                var url = $"{baseUrl}{ScreenshotUpload}" +
+                          $"?deviceId={Uri.EscapeDataString(deviceId)}&taskId={Uri.EscapeDataString(task.Id)}";
+                using var content = new ByteArrayContent(png);
+                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                cts.CancelAfter(30_000);
+                using var resp = await HttpClient.PostAsync(url, content, cts.Token);
+                var body = await resp.Content.ReadAsStringAsync(cts.Token);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    throw new Exception($"上传失败 HTTP {(int)resp.StatusCode}：{body}");
+                }
+
+                _logger.Info($"[SystemTaskService] 截图已上传（任务 {task.Id}，{png.Length / 1024}KB）");
+                SetState("executing", "截图已上传", task.Id);
+                // 先登记再上报：上报是 fire-and-forget，若丢失，本机记录能拦住后台的重复下发
+                _completedTasks.MarkCompleted(task.Id);
+                Report(baseUrl, deviceId, task, "screenshot", "success", $"截图已上传（{png.Length / 1024}KB）");
+            }
+            catch (Exception ex)
+            {
+                var failMsg = $"远程截屏失败：{ex.Message}";
+                _logger.Error($"[SystemTaskService] 截屏失败（任务 {task.Id}）", ex);
+                SetState("failed", failMsg, task.Id);
+                MarkFailed(task.Id);
+                Report(baseUrl, deviceId, task, "screenshot", "fail", failMsg);
             }
         }
 

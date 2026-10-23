@@ -18,7 +18,8 @@ export type TaskOutcome = 'success' | 'fail'
 export const SUCCESS_STAGES: Record<string, readonly string[]> = {
   upgrade: ['verify', 'install'],
   nginx: ['install', 'command'],
-  system: ['verify']
+  // screenshot：远程截屏，上传成功即终态（无重启后的 verify 环节）
+  system: ['verify', 'screenshot']
 }
 
 /** 上报阶段的归一化映射（终端上报的原始 stage → 语义阶段） */
