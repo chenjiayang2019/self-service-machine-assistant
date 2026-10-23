@@ -114,6 +114,9 @@ async function doClear() {
         <el-table-column label="时间" width="170">
           <template #default="{ row }"><span class="muted">{{ fmtTime(row.ts) }}</span></template>
         </el-table-column>
+        <el-table-column label="操作者" width="120" show-overflow-tooltip>
+          <template #default="{ row }"><span class="mono muted">{{ row.actor || '-' }}</span></template>
+        </el-table-column>
         <el-table-column prop="action" label="动作" min-width="150" show-overflow-tooltip />
         <el-table-column label="目标" min-width="200" show-overflow-tooltip>
           <template #default="{ row }"><span class="mono muted">{{ row.target || '-' }}</span></template>

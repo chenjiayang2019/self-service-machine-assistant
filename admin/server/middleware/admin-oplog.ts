@@ -65,6 +65,8 @@ export default defineEventHandler((event) => {
       action,
       target,
       summary: statusCode >= 400 ? `HTTP ${statusCode}` : '',
+      // 操作者归因：admin-auth 已把身份挂到 context（master-key / 账号用户名 / readonly-token）
+      actor: (event.context as any)?.__adminIdentity?.actor ?? '',
       ok: statusCode < 400,
       statusCode,
       ip,

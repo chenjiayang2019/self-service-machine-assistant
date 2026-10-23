@@ -297,6 +297,110 @@ try {
   try { fs.rmSync(RO_FILE, { force: true }) } catch { /* 清理失败不影响结论 */ }
 }
 
+// ---------- 11. 账号与角色：建号 → 会话登录 → 角色权限 → 停用踢下线 ----------
+const QA_USER = `qa-${Date.now().toString(36)}`
+const QA_PASS = 'qa-pass-12345'
+let qaSession = ''
+try {
+  await checkAsync('管理员密钥走登录接口（用户名 admin）', async () => {
+    const res = await fetch(`${BASE}/api/admin/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: TOKEN })
+    })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+    const body = await res.json()
+    if (body?.data?.role !== 'admin' || body?.data?.kind !== 'master') {
+      return `期望 role=admin/kind=master，实际 ${JSON.stringify(body?.data)}`
+    }
+  })
+
+  await checkAsync('管理员可建号（editor 角色）', async () => {
+    const res = await fetch(`${BASE}/api/admin/accounts`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: QA_USER, password: QA_PASS, role: 'editor', note: '契约测试' })
+    })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}：${JSON.stringify(await res.json().catch(() => ({}))).slice(0, 120)}`
+  })
+
+  await checkAsync('错误口令登录必须 401', async () => {
+    const res = await fetch(`${BASE}/api/admin/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: QA_USER, password: 'wrong-pass-1' })
+    })
+    if (res.status !== 401) return `期望 401，实际 ${res.status}`
+  })
+
+  await checkAsync('账号密码登录签发会话（editor）', async () => {
+    const res = await fetch(`${BASE}/api/admin/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: QA_USER, password: QA_PASS })
+    })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+    const body = await res.json()
+    qaSession = body?.data?.token ?? ''
+    if (!qaSession) return '未返回会话令牌'
+    if (body?.data?.role !== 'editor') return `期望 role=editor，实际 ${body?.data?.role}`
+  })
+
+  await checkAsync('会话可查看（GET 放行）', async () => {
+    const res = await fetch(`${BASE}/api/admin/upgrade/tasks`, { headers: { Authorization: `Bearer ${qaSession}` } })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+  })
+
+  await checkAsync('editor 无系统命令权限（publish.system → 403）', async () => {
+    const res = await fetch(`${BASE}/api/admin/system/publish-command`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${qaSession}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'restart-program', scopeType: 'all' })
+    })
+    if (res.status !== 403) return `期望 403，实际 ${res.status}`
+  })
+
+  await checkAsync('editor 有升级发布权限（走到业务校验 400 而非 403）', async () => {
+    const res = await fetch(`${BASE}/api/admin/upgrade/publish`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${qaSession}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    })
+    if (res.status !== 400) return `期望 400（业务校验），实际 ${res.status} —— editor 的 publish.upgrade 可能被误拦`
+  })
+
+  await checkAsync('me 返回账号身份与 hasAccounts', async () => {
+    const res = await fetch(`${BASE}/api/admin/me`, { headers: { Authorization: `Bearer ${qaSession}` } })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+    const body = await res.json()
+    if (body?.data?.username !== QA_USER) return `期望 username=${QA_USER}，实际 ${JSON.stringify(body?.data?.username)}`
+    if (body?.data?.hasAccounts !== true) return '期望 hasAccounts=true'
+  })
+
+  await checkAsync('停用账号立即踢下线（会话作废 401）', async () => {
+    const list = await fetch(`${BASE}/api/admin/accounts`, { headers: { Authorization: `Bearer ${TOKEN}` } })
+    const row = ((await list.json())?.data?.accounts ?? []).find(a => a.username === QA_USER)
+    if (!row) return '建号后列表里找不到该账号'
+    const dis = await fetch(`${BASE}/api/admin/accounts/${row.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'disable' })
+    })
+    if (dis.status !== 200) return `停用请求失败 ${dis.status}`
+    const res = await fetch(`${BASE}/api/admin/upgrade/tasks`, { headers: { Authorization: `Bearer ${qaSession}` } })
+    if (res.status !== 401) return `停用后会话期望 401，实际 ${res.status}`
+  })
+
+  await checkAsync('清理：删除测试账号', async () => {
+    const list = await fetch(`${BASE}/api/admin/accounts`, { headers: { Authorization: `Bearer ${TOKEN}` } })
+    const row = ((await list.json())?.data?.accounts ?? []).find(a => a.username === QA_USER)
+    if (!row) return '未找到（可能已被清理）'
+    const del = await fetch(`${BASE}/api/admin/accounts/${row.id}`, {
+      method: 'DELETE', headers: { Authorization: `Bearer ${TOKEN}` }
+    })
+    if (del.status !== 200) return `删除失败 ${del.status}`
+  })
+} catch (e) {
+  await checkAsync('账号用例组异常', async () => { throw String(e && e.message || e) })
+}
+
 // ---------- 汇总 ----------
 console.log(`  结果: ${pass} 通过, ${fail} 失败`)
 if (fail) {

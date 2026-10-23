@@ -64,6 +64,13 @@
           </svg>
           <span>操作日志</span>
         </el-menu-item>
+        <el-menu-item v-if="role === 'admin'" index="/accounts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="8" r="3.2" /><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19" />
+            <circle cx="16.5" cy="9.5" r="2.6" /><path d="M15.5 14.7c2.4.2 4.2 1.6 4.8 4.1" />
+          </svg>
+          <span>账号角色</span>
+        </el-menu-item>
         <el-menu-item index="/logs">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="4" y="4" width="16" height="16" rx="2" /><path d="M8 9h8M8 13h8M8 17h5" />
@@ -87,10 +94,25 @@
           <div class="breadcrumb">首页<span v-if="pageTitle !== '概览'"> / {{ pageTitle }}</span></div>
         </div>
         <div class="topbar-right">
-          <span class="user-chip" :title="roleLabel === '只读' ? '只读令牌：可查看，不可下发 / 修改' : ''"><span class="dot" />{{ roleLabel }}</span>
+          <span class="user-chip" :title="identityTitle"><span class="dot" />{{ chipText }}</span>
           <button class="logout" @click="onLogout">退出登录</button>
         </div>
       </el-header>
+      <!-- 首次初始化引导：还没有任何账号时提醒创建（master-key 登录的超级入口不受影响） -->
+      <el-alert
+        v-if="needsBootstrap"
+        type="warning"
+        :closable="false"
+        show-icon
+        style="margin: 0 16px;"
+      >
+        <template #title>
+          系统尚未创建任何账号——目前只能用管理员密钥登录。建议先
+          <router-link to="/accounts" style="font-weight: 500;">前往「账号角色」</router-link>
+          为日常使用创建降权账号，密钥仅留作应急入口。首次部署完整步骤见
+          <router-link to="/accounts" style="font-weight: 500;">docs/初始化指引.md</router-link>。
+        </template>
+      </el-alert>
       <!-- 多页签：访问过的菜单保留为标签，可来回切换；配合各页 definePageMeta({keepalive:true}) 保留页面状态 -->
       <div v-if="tabs.length" class="tabbar">
         <button
@@ -317,7 +339,8 @@ const TITLE_RULES: ReadonlyArray<readonly [prefix: string, title: string]> = [
   ['/system', '系统管理'],
   ['/config', '终端配置'],
   ['/oplog', '操作日志'],
-  ['/logs', '运行日志']
+  ['/logs', '运行日志'],
+  ['/accounts', '账号角色']
 ]
 
 /** 路径 → 标题。页签恢复时也走它，避免恢复出旧标题 */
@@ -433,16 +456,41 @@ function closeTab(t: AdminTab, e: MouseEvent) {
   }
 }
 
-/** 顶栏徽标：只读令牌登录时提示权限受限（真实权限始终由服务端强制） */
+/** 顶栏徽标与菜单显隐：身份来自 /api/admin/me（真实权限始终由服务端强制） */
+const role = ref('')
+const username = ref('')
+const needsBootstrap = ref(false)
 const roleLabel = ref('管理员')
-onMounted(() => {
-  try {
-    if (localStorage.getItem('adminRole') === 'readonly') roleLabel.value = '只读'
-  } catch { /* 隐私模式等取不到就按管理员显示 */ }
+const chipText = computed(() => (username.value ? `${username.value} · ${roleLabel.value}` : roleLabel.value))
+const identityTitle = computed(() => {
+  if (roleLabel.value === '只读') return '只读：可查看，不可下发 / 修改'
+  if (username.value) return `账号登录：${username.value}（角色 ${roleLabel.value}）`
+  return '管理员密钥登录（超级入口）'
 })
+async function refreshIdentity() {
+  try {
+    const me: any = await $fetch('/api/admin/me', {
+      headers: { Authorization: `Bearer ${useCookie('adminToken').value ?? ''}` }
+    })
+    role.value = me?.data?.role ?? ''
+    username.value = me?.data?.username ?? ''
+    needsBootstrap.value = me?.data?.hasAccounts === false
+    const labels: Record<string, string> = { admin: '管理员', editor: '运维', readonly: '只读' }
+    if (role.value) roleLabel.value = labels[role.value] ?? role.value
+  } catch { /* 未登录 / 取不到就按默认展示 */ }
+}
+
+onMounted(refreshIdentity)
+// 「账号角色」页建号/停用后，横幅与徽标要跟着变 —— 路由变化时重拉一次身份
+watch(() => route.path, () => { refreshIdentity() })
 
 const onLogout = async () => {
+  // 账号会话在服务端销毁（master-key 无会话实体，忽略失败）
+  try { await $fetch('/api/admin/logout', { method: 'POST', headers: { Authorization: `Bearer ${useCookie('adminToken').value ?? ''}` } }) } catch { }
   useCookie('adminToken').value = null
+  role.value = ''
+  username.value = ''
+  needsBootstrap.value = false
   roleLabel.value = '管理员'
   try { localStorage.removeItem('adminRole') } catch { /* 忽略 */ }
   // 退出即清空页签：下一个人登录不该看到上一个人开过哪些页

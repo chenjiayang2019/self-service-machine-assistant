@@ -4,40 +4,45 @@ useHead({ title: '登录 - 自助机后台管理系统' })
 definePageMeta({ layout: false })
 
 const route = useRoute()
-const token = ref('')
+const username = ref('')
+const password = ref('')
 const loading = ref(false)
 const message = ref('')
 const messageOk = ref(false)
 
+async function finishLogin(value: string) {
+  useCookie('adminToken', { sameSite: 'strict', maxAge: 60 * 60 * 12 }).value = value
+  // 角色仅用于界面展示（顶栏徽标）；写权限始终由服务端中间件强制
+  try {
+    const me: any = await $fetch('/api/admin/me', { headers: { Authorization: `Bearer ${value}` } })
+    try { localStorage.setItem('adminRole', me?.data?.role ?? 'admin') } catch { }
+  } catch { /* 取不到就按默认展示 */ }
+  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+  await navigateTo(redirect)
+}
+
 async function onSubmit() {
-    // 从聊天/网页复制令牌时极易混入零宽空格(U+200B)、BOM(U+FEFF)、全角空格等不可见字符，
-    // 其码点 >0xFF，会让 fetch 构造 Headers 时抛 "String contains non ISO-8859-1 code point"。
-    // 令牌本身是可打印 ASCII（默认 64 位十六进制），这里统一剔除所有非可打印 ASCII 字符后再校验。
-    const value = token.value.replace(/[^\x20-\x7E]/g, '').trim()
-    if (!value) {
-        message.value = '请输入管理令牌'
-        messageOk.value = false
-        return
-    }
     loading.value = true
     message.value = ''
     try {
-        // 用一次真实请求验证令牌（任务列表接口最轻量）
-        await $fetch('/api/admin/upgrade/tasks', {
-            headers: { Authorization: `Bearer ${value}` }
+        const u = username.value.trim()
+        // 管理员密钥（用户名留空或 admin）常从聊天/网页复制，易混入零宽空格/全角空格等
+        // 不可见字符；这类字符码点 >0xFF 会让 fetch 构造 Headers 时直接抛错。
+        // 只在密钥路径上过滤，账号密码保持原样（口令可能含非 ASCII）。
+        const isMaster = !u || /^(admin|master)$/i.test(u)
+        const p = isMaster ? password.value.replace(/[^\x20-\x7E]/g, '') : password.value
+        if (!p) {
+            message.value = isMaster ? '请输入管理密钥' : '请输入密码'
+            messageOk.value = false
+            return
+        }
+        // 一个入口两种身份：后端按「用户名 + 密码」判定是账号还是管理密钥（break-glass）
+        const r: any = await $fetch('/api/admin/login', {
+            method: 'POST',
+            body: { username: u, password: p }
         })
-        useCookie('adminToken', { sameSite: 'strict', maxAge: 60 * 60 * 12 }).value = value
-        // 角色仅用于界面展示（顶栏徽标）；写权限始终由服务端中间件强制，这里存什么都绕不过
-        let role = 'admin'
-        try {
-            const me: any = await $fetch('/api/admin/me', {
-                headers: { Authorization: `Bearer ${value}` }
-            })
-            role = me?.data?.role ?? 'admin'
-        } catch { /* 取不到就按管理员显示 */ }
-        try { localStorage.setItem('adminRole', role) } catch { }
-        const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
-        await navigateTo(redirect)
+        if (r.code !== 0) throw new Error(r.message || '登录失败')
+        await finishLogin(r.data.token)
     } catch (err: any) {
         message.value = errText(err, '登录失败')
         messageOk.value = false
@@ -51,9 +56,13 @@ async function onSubmit() {
   <div class="login-page">
     <form class="login-card" @submit.prevent="onSubmit">
       <h1>自助机后台管理系统</h1>
-      <p class="sub">请输入管理令牌（位于服务器 <span class="mono">data/admin-token</span> 文件）</p>
-      <p class="sub">只读令牌（可选，能看不能写）：<span class="mono">data/admin-token-readonly</span></p>
-      <input v-model="token" type="password" placeholder="管理令牌" autocomplete="current-password" />
+      <p class="sub">日常账号：输入用户名与密码（没有账号请管理员在「账号角色」页创建）。</p>
+      <p class="sub">
+        管理员（应急）：用户名填 <span class="mono">admin</span>，密码填服务器
+        <span class="mono">data/admin-token</span> 里的管理密钥。
+      </p>
+      <input v-model="username" placeholder="用户名（管理员填 admin）" autocomplete="username" />
+      <input v-model="password" type="password" placeholder="密码 / 管理员密钥" autocomplete="current-password" />
       <button type="submit" :disabled="loading">{{ loading ? '验证中...' : '登录' }}</button>
       <span v-if="message" class="msg" :class="{ ok: messageOk }">{{ message }}</span>
     </form>
@@ -125,4 +134,5 @@ button:disabled {
 .msg.ok {
   color: #0f7b0f;
 }
+
 </style>

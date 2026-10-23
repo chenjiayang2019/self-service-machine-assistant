@@ -263,6 +263,37 @@ export const MIGRATIONS: Migration[] = [
       INSERT OR IGNORE INTO device_group_members (device_id, group_name, created_at)
         SELECT device_id, group_name, datetime('now') FROM devices WHERE group_name <> '';
     `
+  },
+  {
+    version: 7,
+    name: 'accounts-roles-actor',
+    // ① 账号体系：admin_users（scrypt 口令哈希）+ admin_sessions（会话令牌，库存 sha256）。
+    //    管理员密钥（data/admin-token）继续作为超级入口，账号是它的分身与降权手段。
+    // ② 审计归因：admin_op_logs 加 actor 列——写操作者从此可区分
+    //    （master-key / 账号用户名 / readonly-token）。
+    sql: `
+      ALTER TABLE admin_op_logs ADD COLUMN actor TEXT NOT NULL DEFAULT '';
+
+      CREATE TABLE IF NOT EXISTS admin_users (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        username      TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role          TEXT NOT NULL DEFAULT 'editor',
+        enabled       INTEGER NOT NULL DEFAULT 1,
+        note          TEXT NOT NULL DEFAULT '',
+        created_at    TEXT NOT NULL,
+        last_login_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS admin_sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id    INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sessions_user ON admin_sessions(user_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_expires ON admin_sessions(expires_at);
+    `
   }
 ]
 

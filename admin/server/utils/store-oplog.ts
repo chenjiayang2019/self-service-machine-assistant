@@ -13,6 +13,8 @@ export interface AdminOpLogEntry {
   action: string
   target?: string
   summary?: string
+  /** 操作者：master-key / 账号用户名 / readonly-token（迁移 v7 起） */
+  actor?: string
   ok: boolean
   statusCode: number
   ip?: string
@@ -23,8 +25,8 @@ export interface AdminOpLogEntry {
 export function recordAdminOperation(entry: AdminOpLogEntry): void {
   try {
     db.prepare(`
-      INSERT INTO admin_op_logs (ts, method, path, action, target, summary, ok, status_code, ip, duration_ms)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO admin_op_logs (ts, method, path, action, target, summary, actor, ok, status_code, ip, duration_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       new Date().toISOString(),
       String(entry.method ?? ''),
@@ -32,6 +34,7 @@ export function recordAdminOperation(entry: AdminOpLogEntry): void {
       String(entry.action ?? ''),
       String(entry.target ?? ''),
       String(entry.summary ?? ''),
+      String(entry.actor ?? ''),
       entry.ok ? 1 : 0,
       Number(entry.statusCode ?? 0),
       String(entry.ip ?? ''),
@@ -65,9 +68,9 @@ export function listAdminOperationLogs(opts: {
   }
   const kw = String(opts.keyword ?? '').trim()
   if (kw) {
-    where.push('(action LIKE ? OR target LIKE ? OR path LIKE ? OR summary LIKE ? OR ip LIKE ?)')
+    where.push('(action LIKE ? OR target LIKE ? OR path LIKE ? OR summary LIKE ? OR ip LIKE ? OR actor LIKE ?)')
     const like = `%${kw}%`
-    params.push(like, like, like, like, like)
+    params.push(like, like, like, like, like, like)
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
 
@@ -88,6 +91,7 @@ export function listAdminOperationLogs(opts: {
       action: r.action,
       target: r.target,
       summary: r.summary,
+      actor: r.actor,
       ok: !!r.ok,
       statusCode: r.status_code,
       ip: r.ip,

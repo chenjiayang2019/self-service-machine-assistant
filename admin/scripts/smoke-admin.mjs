@@ -46,7 +46,8 @@ const ROUTES = [
   ['/system/publish', '下发系统命令'],
   ['/config', '终端配置'],
   ['/oplog', '操作日志'],
-  ['/logs', '运行日志']
+  ['/logs', '运行日志'],
+  ['/accounts', '账号角色']
 ]
 
 const BROKEN_RE = /^\s*500\b|is not defined|Cannot read propert|Cannot access/
