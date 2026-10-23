@@ -64,6 +64,13 @@
           </svg>
           <span>操作日志</span>
         </el-menu-item>
+        <el-menu-item v-if="role === 'admin'" index="/setup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 4h9a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8" />
+            <path d="M8 2v6M5 2h6" /><path d="M9 12h6M9 16h4" />
+          </svg>
+          <span>初始化指引</span>
+        </el-menu-item>
         <el-menu-item v-if="role === 'admin'" index="/accounts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="9" cy="8" r="3.2" /><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19" />
@@ -109,8 +116,8 @@
         <template #title>
           系统尚未创建任何账号——目前只能用管理员密钥登录。建议先
           <router-link to="/accounts" style="font-weight: 500;">前往「账号角色」</router-link>
-          为日常使用创建降权账号，密钥仅留作应急入口。首次部署完整步骤见
-          <router-link to="/accounts" style="font-weight: 500;">docs/初始化指引.md</router-link>。
+          为日常使用创建降权账号，密钥仅留作应急入口。完整步骤与逐项状态见
+          <router-link to="/setup" style="font-weight: 500;">初始化指引</router-link>。
         </template>
       </el-alert>
       <!-- 多页签：访问过的菜单保留为标签，可来回切换；配合各页 definePageMeta({keepalive:true}) 保留页面状态 -->
@@ -340,7 +347,8 @@ const TITLE_RULES: ReadonlyArray<readonly [prefix: string, title: string]> = [
   ['/config', '终端配置'],
   ['/oplog', '操作日志'],
   ['/logs', '运行日志'],
-  ['/accounts', '账号角色']
+  ['/accounts', '账号角色'],
+  ['/setup', '初始化指引']
 ]
 
 /** 路径 → 标题。页签恢复时也走它，避免恢复出旧标题 */

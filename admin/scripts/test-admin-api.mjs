@@ -401,6 +401,86 @@ try {
   await checkAsync('账号用例组异常', async () => { throw String(e && e.message || e) })
 }
 
+// ---------- 12. 初始化指引：状态聚合 + 初始化动作（只读令牌 / 终端密钥 / 立即备份） ----------
+try {
+  await checkAsync('初始化状态聚合（库/账号/备份/终端密钥）', async () => {
+    const res = await fetch(`${BASE}/api/admin/setup/status`, { headers: { Authorization: `Bearer ${TOKEN}` } })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+    const d = (await res.json())?.data ?? {}
+    if (!d.server?.dbDriver) return '缺 server.dbDriver'
+    if (d.server?.schemaReady !== true) return `schema 未就绪：v${d.server?.schemaVersion}/${d.server?.latestSchema}`
+    if (typeof d.accounts?.total !== 'number') return '缺 accounts.total'
+    if (!d.terminalKey?.mode) return '缺 terminalKey.mode'
+    if (typeof d.backup?.count !== 'number') return '缺 backup.count'
+    if (typeof d.devices?.total !== 'number') return '缺 devices.total'
+  })
+
+  let roToken = ''
+  await checkAsync('生成只读令牌（明文只返回一次）', async () => {
+    const res = await fetch(`${BASE}/api/admin/setup/readonly-token`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'generate' })
+    })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+    roToken = (await res.json())?.data?.token ?? ''
+    if (!roToken || roToken.length < 32) return '未返回足够长的令牌'
+  })
+
+  await checkAsync('新生成的只读令牌可查看、不可写', async () => {
+    const get = await fetch(`${BASE}/api/admin/upgrade/tasks`, { headers: { Authorization: `Bearer ${roToken}` } })
+    if (get.status !== 200) return `GET 期望 200，实际 ${get.status}`
+    const post = await fetch(`${BASE}/api/admin/system/publish-command`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${roToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'restart-program', scopeType: 'all' })
+    })
+    if (post.status !== 403) return `写操作期望 403，实际 ${post.status}`
+  })
+
+  await checkAsync('吊销只读令牌后立即 401', async () => {
+    const revoke = await fetch(`${BASE}/api/admin/setup/readonly-token`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'revoke' })
+    })
+    if (revoke.status !== 200) return `吊销请求失败 ${revoke.status}`
+    const res = await fetch(`${BASE}/api/admin/upgrade/tasks`, { headers: { Authorization: `Bearer ${roToken}` } })
+    if (res.status !== 401) return `吊销后期望 401，实际 ${res.status}`
+  })
+
+  await checkAsync('终端密钥切硬模式→状态变 hard→切回软模式', async () => {
+    const toHard = await fetch(`${BASE}/api/admin/setup/terminal-key`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'hard' })
+    })
+    if (toHard.status !== 200) return `切硬模式失败 ${toHard.status}`
+    const st = await fetch(`${BASE}/api/admin/setup/status`, { headers: { Authorization: `Bearer ${TOKEN}` } })
+    const mode = (await st.json())?.data?.terminalKey?.mode
+    // 无论断言结果如何，必须切回软模式，避免影响其它终端
+    const back = await fetch(`${BASE}/api/admin/setup/terminal-key`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'soft' })
+    })
+    if (back.status !== 200) return `切回软模式失败 ${back.status}`
+    if (mode !== 'hard') return `切硬模式后状态应为 hard，实际 ${mode}`
+  })
+
+  await checkAsync('立即备份（SQLite）产出可识别文件', async () => {
+    const res = await fetch(`${BASE}/api/admin/setup/backup`, {
+      method: 'POST', headers: { Authorization: `Bearer ${TOKEN}` }
+    })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+    const d = (await res.json())?.data ?? {}
+    if (!/^admin-db-.*\.db$/.test(String(d.file ?? ''))) return `文件名不符合预期：${d.file}`
+    if (!(Number(d.size) > 0)) return '备份体积为 0'
+  })
+} catch (e) {
+  await checkAsync('初始化用例组异常', async () => { throw String(e && e.message || e) })
+}
+
 // ---------- 汇总 ----------
 console.log(`  结果: ${pass} 通过, ${fail} 失败`)
 if (fail) {

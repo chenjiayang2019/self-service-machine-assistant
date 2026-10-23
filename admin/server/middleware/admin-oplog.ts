@@ -47,6 +47,8 @@ export default defineEventHandler((event) => {
   const path = event.path
   if (!path.startsWith('/api/admin/')) return
   if (path.startsWith('/api/admin/oplog')) return
+  // 初始化动作由接口自己写带细节的审计（模式 / 文件名 / 体积），这里跳过避免重复记录
+  if (path.startsWith('/api/admin/setup/')) return
 
   const method = String(event.method ?? '').toUpperCase()
   if (!MUTATING.has(method)) return

@@ -61,7 +61,9 @@ const WRITE_PERM_BY_PREFIX: Array<[string, string]> = [
     ['/api/admin/oplog', 'audit.manage'],
     ['/api/admin/devices', 'devices.write'],
     ['/api/admin/groups', 'devices.write'],
-    ['/api/admin/accounts', 'accounts.manage']
+    ['/api/admin/accounts', 'accounts.manage'],
+    // 初始化参数（只读令牌 / 终端密钥模式 / 立即备份）属于管理员动作
+    ['/api/admin/setup', 'accounts.manage']
 ]
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
