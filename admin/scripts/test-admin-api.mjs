@@ -484,6 +484,36 @@ try {
   await checkAsync('初始化用例组异常', async () => { throw String(e && e.message || e) })
 }
 
+// ---------- 13. 初始化自检 ----------
+try {
+  await checkAsync('一键自检返回七项且结构完整', async () => {
+    const res = await fetch(`${BASE}/api/admin/setup/self-check`, {
+      method: 'POST', headers: { Authorization: `Bearer ${TOKEN}` }
+    })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+    const d = (await res.json())?.data ?? {}
+    const keys = (d.items ?? []).map(i => i.key)
+    const expect = ['schema', 'accounts', 'permMap', 'build', 'backup', 'terminalKey', 'oplog']
+    for (const k of expect) if (!keys.includes(k)) return `缺检查项 ${k}`
+    if (typeof d.ok !== 'boolean') return '缺 ok 字段'
+    for (const it of d.items) {
+      if (!it.label || typeof it.ok !== 'boolean' || !it.detail) return `检查项 ${it.key} 字段不全`
+    }
+  })
+
+  await checkAsync('自检的权限映射项必须通过（新增写接口忘登记会在这里暴露）', async () => {
+    const res = await fetch(`${BASE}/api/admin/setup/self-check`, {
+      method: 'POST', headers: { Authorization: `Bearer ${TOKEN}` }
+    })
+    const items = (await res.json())?.data?.items ?? []
+    const perm = items.find(i => i.key === 'permMap')
+    if (!perm) return '没有 permMap 检查项'
+    if (!perm.ok) return perm.detail
+  })
+} catch (e) {
+  await checkAsync('自检用例组异常', async () => { throw String(e && e.message || e) })
+}
+
 // ---------- 汇总 ----------
 console.log(`  结果: ${pass} 通过, ${fail} 失败`)
 if (fail) {

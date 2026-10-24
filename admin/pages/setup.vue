@@ -51,7 +51,8 @@ function toggleCheck(i: number) {
     : [...doneChecks.value, i]
   try { localStorage.setItem('setupChecks', JSON.stringify(doneChecks.value)) } catch { }
 }
-const verifyDone = computed(() => CHECKS.every((_, i) => doneChecks.value.includes(i)))
+const checklistDone = computed(() => CHECKS.every((_, i) => doneChecks.value.includes(i)))
+const verifyDone = computed(() => selfCheck.value?.ok === true || checklistDone.value)
 
 const steps = computed(() => [
   { done: dbDone.value, required: true },
@@ -71,6 +72,23 @@ const progress = computed(() => Math.round((requiredDone.value / requiredTotal.v
 const roDialog = ref(false)
 const roToken = ref('')
 const busyAction = ref('')
+const selfCheck = ref<any>(null)
+const scBusy = ref(false)
+
+async function runSelfCheck() {
+  scBusy.value = true
+  try {
+    const r: any = await $api('/api/admin/setup/self-check', { method: 'POST' })
+    if (r.code !== 0) throw new Error(r.message || '自检失败')
+    selfCheck.value = r.data
+    notify(r.data?.ok ? '自检通过：全部检查项正常' : '自检完成：有检查项未通过，详见下方')
+    await reload()
+  } catch (e: any) {
+    notify(errText(e, '自检失败'), false)
+  } finally {
+    scBusy.value = false
+  }
+}
 
 async function genReadonly() {
   busyAction.value = 'ro'
@@ -315,6 +333,29 @@ const fmtUptime = (sec?: number) => {
         <el-tag size="small" :type="verifyDone ? 'success' : 'warning'" effect="plain">{{ verifyDone ? '已完成' : '待演练' }}</el-tag>
         <span class="muted">建议逐项打勾（本机记录，仅提示用）</span>
       </div>
+      <div class="actions" style="margin: 4px 0 10px;">
+        <el-button type="primary" size="small" :loading="scBusy" @click="runSelfCheck">一键自检</el-button>
+        <span v-if="selfCheck" class="muted" style="font-size: 12px;">
+          {{ selfCheck.ok ? '全部通过' : '有未通过项' }} · {{ fmtTime(selfCheck.finishedAt) }}
+        </span>
+      </div>
+
+      <el-table v-if="selfCheck" :data="selfCheck.items" size="small" stripe style="margin-bottom: 10px;">
+        <el-table-column label="检查项" width="200">
+          <template #default="{ row }">{{ row.label }}</template>
+        </el-table-column>
+        <el-table-column label="结果" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.ok ? 'success' : 'danger'" effect="plain">{{ row.ok ? '通过' : '未通过' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="说明" min-width="320">
+          <template #default="{ row }"><span class="muted" style="font-size: 12.5px;">{{ row.detail }}</span></template>
+        </el-table-column>
+      </el-table>
+      <p v-if="selfCheck?.tokenDetail" class="hint">🔑 {{ selfCheck.tokenDetail }}</p>
+
+      <p class="hint" style="margin-top: 10px;">建议再人工演练三项（自检覆盖不到「人」这一侧）：</p>
       <ul class="checks">
         <li v-for="(c, i) in CHECKS" :key="i">
           <el-checkbox :model-value="doneChecks.includes(i)" @change="toggleCheck(i)">{{ c }}</el-checkbox>
