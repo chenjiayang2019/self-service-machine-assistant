@@ -35,8 +35,10 @@ if (!fs.existsSync(DB)) {
 
 fs.mkdirSync(OUT_DIR, { recursive: true })
 
-// 时间戳做文件名（精确到秒；同秒重跑直接覆盖同名文件）
-const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)
+// 时间戳做文件名：**用当地时间**（toISOString 是 UTC，运维看文件名会差 8 小时）
+const d = new Date()
+const pad = (n) => String(n).padStart(2, '0')
+const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`
 const target = path.join(OUT_DIR, `admin-db-${stamp}.db`)
 
 // VACUUM INTO 只需源库读锁；目标文件必须不存在（由我们先清掉同名残留）

@@ -26,7 +26,10 @@ export default defineEventHandler((event) => {
 
     try {
         fs.mkdirSync(BACKUP_DIR, { recursive: true })
-        const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)
+        // 文件名用当地时间（与 backup-admin-db.mjs 一致；UTC 会让运维看文件名差 8 小时）
+        const d = new Date()
+        const pad = (n: number) => String(n).padStart(2, '0')
+        const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`
         const target = path.join(BACKUP_DIR, `admin-db-${stamp}.db`)
         try { fs.rmSync(target, { force: true }) } catch { /* 同名残留 */ }
 

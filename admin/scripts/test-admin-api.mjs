@@ -321,6 +321,9 @@ try {
       body: JSON.stringify({ username: QA_USER, password: QA_PASS, role: 'editor', note: '契约测试' })
     })
     if (res.status !== 200) return `期望 200，实际 ${res.status}：${JSON.stringify(await res.json().catch(() => ({}))).slice(0, 120)}`
+    // 回归：建号返回体绝不能带口令哈希
+    const body = await res.json().catch(() => ({}))
+    if (JSON.stringify(body).includes('password_hash')) return '返回体泄露了 password_hash'
   })
 
   await checkAsync('错误口令登录必须 401', async () => {

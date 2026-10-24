@@ -72,7 +72,11 @@ export function createAccount(username: string, password: string, role: string, 
         if (/UNIQUE/.test(String(err?.message))) throw new Error(`用户名已存在：${name}`)
         throw err
     }
-    return db.prepare('SELECT * FROM admin_users WHERE username = ?').get(name) as unknown as AccountRow
+    // 只返回对外字段：**password_hash 绝不能出服务端**（曾经 SELECT * 直接回给前端）
+    return db.prepare(
+        `SELECT id, username, role, enabled, note, created_at, last_login_at
+         FROM admin_users WHERE username = ?`
+    ).get(name) as unknown as AccountRow
 }
 
 function mustGet(id: number): AccountRow {
