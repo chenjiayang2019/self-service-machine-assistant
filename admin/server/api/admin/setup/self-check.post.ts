@@ -21,6 +21,8 @@ import { SCHEMA_VERSION } from '../../../utils/migrations'
 import { permissionForRequest, PERMISSIONS, ROLE_PRESETS } from '../../../utils/roles'
 import { resolveReadonlyToken, resolveAdminToken } from '../../../utils/admin-token'
 import { recordAdminOperation } from '../../../utils/store'
+import { identityOf } from '../../../utils/admin-identity'
+import { recordSelfCheck } from '../../../utils/store-selfcheck'
 
 export interface CheckItem {
     key: string
@@ -214,7 +216,7 @@ function checkOplog(): CheckItem {
     }
 }
 
-export default defineEventHandler(() => {
+export default defineEventHandler((event) => {
     // 密钥文件可读也算一项前置检查（master / readonly 文件缺失本身不致命，但配置错了要知道）
     const tokenDetail = [
         resolveAdminToken() ? '管理密钥可用' : '管理密钥缺失',
@@ -232,10 +234,16 @@ export default defineEventHandler(() => {
         checkOplog()
     ]
 
+    const ok = items.every(i => i.ok)
+    // 历史留痕：页面要能看「最近一直绿」还是「刚变绿」，只留最后一次不够
+    try {
+        recordSelfCheck({ ok, actor: identityOf(event)?.actor ?? '', items })
+    } catch { /* 留痕失败不影响自检结论 */ }
+
     return {
         code: 0,
         data: {
-            ok: items.every(i => i.ok),
+            ok,
             items,
             tokenDetail,
             finishedAt: new Date().toISOString()

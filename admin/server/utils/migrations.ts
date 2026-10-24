@@ -294,6 +294,23 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_sessions_user ON admin_sessions(user_id);
       CREATE INDEX IF NOT EXISTS idx_sessions_expires ON admin_sessions(expires_at);
     `
+  },
+  {
+    version: 8,
+    name: 'self-check-history',
+    // 初始化自检的历史留痕：每次跑完落一行，页面展示「最近 N 次」（只看最后一次
+    // 无法判断「一直是绿的」还是「刚变绿」）。items 存 JSON，failed 由服务端预先抽出。
+    sql: `
+      CREATE TABLE IF NOT EXISTS self_checks (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts      TEXT NOT NULL,
+        ok      INTEGER NOT NULL DEFAULT 0,
+        actor   TEXT NOT NULL DEFAULT '',
+        failed  TEXT NOT NULL DEFAULT '',
+        items   TEXT NOT NULL DEFAULT '[]'
+      );
+      CREATE INDEX IF NOT EXISTS idx_self_checks_id ON self_checks(id DESC);
+    `
   }
 ]
 

@@ -73,7 +73,16 @@ const roDialog = ref(false)
 const roToken = ref('')
 const busyAction = ref('')
 const selfCheck = ref<any>(null)
+const history = ref<any[]>([])
 const scBusy = ref(false)
+
+async function loadHistory() {
+  try {
+    const r: any = await $api('/api/admin/setup/self-checks?limit=10')
+    history.value = r?.data?.items ?? []
+  } catch { history.value = [] }
+}
+onMounted(loadHistory)
 
 async function runSelfCheck() {
   scBusy.value = true
@@ -82,7 +91,7 @@ async function runSelfCheck() {
     if (r.code !== 0) throw new Error(r.message || '自检失败')
     selfCheck.value = r.data
     notify(r.data?.ok ? '自检通过：全部检查项正常' : '自检完成：有检查项未通过，详见下方')
-    await reload()
+    await Promise.all([reload(), loadHistory()])
   } catch (e: any) {
     notify(errText(e, '自检失败'), false)
   } finally {
@@ -354,6 +363,28 @@ const fmtUptime = (sec?: number) => {
         </el-table-column>
       </el-table>
       <p v-if="selfCheck?.tokenDetail" class="hint">🔑 {{ selfCheck.tokenDetail }}</p>
+
+      <template v-if="history.length">
+        <p class="hint" style="margin-top: 12px;">最近自检（只留最近 50 次，判断「一直稳定绿」还是「刚变绿」）：</p>
+        <el-table :data="history" size="small" stripe style="margin-bottom: 10px;">
+          <el-table-column label="时间" width="180">
+            <template #default="{ row }"><span class="muted" style="font-size: 12.5px;">{{ fmtTime(row.ts) }}</span></template>
+          </el-table-column>
+          <el-table-column label="结果" width="90">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.ok ? 'success' : 'danger'" effect="plain">{{ row.ok ? '通过' : '未通过' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="未通过项" min-width="220">
+            <template #default="{ row }">
+              <span class="muted" style="font-size: 12.5px;">{{ row.failed.length ? row.failed.join('、') : '—' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作者" width="130">
+            <template #default="{ row }"><span class="mono muted">{{ row.actor || '-' }}</span></template>
+          </el-table-column>
+        </el-table>
+      </template>
 
       <p class="hint" style="margin-top: 10px;">建议再人工演练三项（自检覆盖不到「人」这一侧）：</p>
       <ul class="checks">

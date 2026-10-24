@@ -501,6 +501,18 @@ try {
     }
   })
 
+  await checkAsync('自检结果留痕：最近自检列表可查（含时间/结果/操作者）', async () => {
+    const res = await fetch(`${BASE}/api/admin/setup/self-checks?limit=5`, {
+      headers: { Authorization: `Bearer ${TOKEN}` }
+    })
+    if (res.status !== 200) return `期望 200，实际 ${res.status}`
+    const items = (await res.json())?.data?.items ?? []
+    if (!items.length) return '刚刚跑过自检却查不到历史记录'
+    const row = items[0]
+    if (!row.ts || typeof row.ok !== 'boolean' || !Array.isArray(row.failed)) return `记录字段不全：${JSON.stringify(row)}`
+    if (!row.actor) return '记录缺操作者（actor）'
+  })
+
   await checkAsync('自检的权限映射项必须通过（新增写接口忘登记会在这里暴露）', async () => {
     const res = await fetch(`${BASE}/api/admin/setup/self-check`, {
       method: 'POST', headers: { Authorization: `Bearer ${TOKEN}` }
