@@ -486,14 +486,14 @@ try {
 
 // ---------- 13. 初始化自检 ----------
 try {
-  await checkAsync('一键自检返回七项且结构完整', async () => {
+  await checkAsync('一键自检返回八项且结构完整', async () => {
     const res = await fetch(`${BASE}/api/admin/setup/self-check`, {
       method: 'POST', headers: { Authorization: `Bearer ${TOKEN}` }
     })
     if (res.status !== 200) return `期望 200，实际 ${res.status}`
     const d = (await res.json())?.data ?? {}
     const keys = (d.items ?? []).map(i => i.key)
-    const expect = ['schema', 'accounts', 'permMap', 'build', 'backup', 'terminalKey', 'oplog']
+    const expect = ['schema', 'accounts', 'permMap', 'roles', 'build', 'backup', 'terminalKey', 'oplog']
     for (const k of expect) if (!keys.includes(k)) return `缺检查项 ${k}`
     if (typeof d.ok !== 'boolean') return '缺 ok 字段'
     for (const it of d.items) {

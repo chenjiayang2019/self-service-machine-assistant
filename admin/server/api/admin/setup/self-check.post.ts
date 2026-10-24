@@ -1,14 +1,15 @@
 /**
  * 初始化自检：把第 8 步「完成验证」从手打勾变成**真实跑一遍**。
  *
- * 七项检查（每项独立、不互相短路）：
+ * 八项检查（每项独立、不互相短路）：
  *   1) schema      —— 库迁移是否就绪（版本追上最新）
  *   2) accounts    —— 是否有至少一个启用的管理员账号
  *   3) permMap     —— 写接口的权限映射是否有遗漏（fail-closed 前的最后一道闸）
- *   4) build       —— .output 是否比源码新（改了代码忘构建是最高频的部署事故）
- *   5) backup      —— 最近一份备份能不能打开且含表（备份「看起来有」≠ 能用）
- *   6) terminalKey —— 硬模式下是否还有终端在缺密钥（防误切）
- *   7) oplog       —— 审计链路是否真的能写能读（写一条自检审计并读回）
+ *   4) roles       —— 三角色引用的权限点是否都在目录里（拼错=静默永不匹配）
+ *   5) build       —— .output 是否比源码新（改了代码忘构建是最高频的部署事故）
+ *   6) backup      —— 最近一份备份能不能打开且含表（备份「看起来有」≠ 能用）
+ *   7) terminalKey —— 硬模式下是否还有终端在缺密钥（防误切）
+ *   8) oplog       —— 审计链路是否真的能写能读（写一条自检审计并读回）
  *
  * 任何登录角色都可调用（只读探测 + 一条自检审计）；不要求 accounts.manage。
  */
@@ -17,7 +18,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { db, DB_DRIVER, DATA_DIR } from '../../../utils/store-db'
 import { SCHEMA_VERSION } from '../../../utils/migrations'
-import { permissionForRequest } from '../../../utils/roles'
+import { permissionForRequest, PERMISSIONS, ROLE_PRESETS } from '../../../utils/roles'
 import { resolveReadonlyToken, resolveAdminToken } from '../../../utils/admin-token'
 import { recordAdminOperation } from '../../../utils/store'
 
@@ -77,6 +78,29 @@ function checkPermMap(): CheckItem {
         detail: unmapped.length === 0
             ? '所有写接口都有权限点映射'
             : `未登记权限点的写接口：${unmapped.join('、')}（这些只有管理员能调，编辑/只读会 403）`
+    }
+}
+
+function checkRoles(): CheckItem {
+    // 三角色引用的权限点必须都在目录里：拼错一个字母（如 publish.ngnix）不会报错，
+    // 只会「这个角色永远没这个权限」，极难发现 —— 在这里静态兜住。
+    const bad: string[] = []
+    for (const [role, preset] of Object.entries(ROLE_PRESETS)) {
+        for (const perm of preset.permissions) {
+            if (!(perm in PERMISSIONS)) bad.push(`${role}:${perm}`)
+        }
+    }
+    const emptyRoles = Object.entries(ROLE_PRESETS)
+        .filter(([, p]) => p.permissions.length === 0)
+        .map(([r]) => r)
+    const ok = bad.length === 0 && emptyRoles.length === 0
+    return {
+        key: 'roles', label: '角色权限点自洽',
+        ok,
+        detail: ok
+            ? `三角色引用的权限点全部存在于目录（共 ${Object.keys(PERMISSIONS).length} 个权限点）`
+            : [bad.length ? `未定义的权限点：${bad.join('、')}` : '', emptyRoles.length ? `空权限角色：${emptyRoles.join('、')}` : '']
+                .filter(Boolean).join('；')
     }
 }
 
@@ -201,6 +225,7 @@ export default defineEventHandler(() => {
         checkSchema(),
         checkAccounts(),
         checkPermMap(),
+        checkRoles(),
         checkBuild(),
         checkBackup(),
         checkTerminalKey(),
