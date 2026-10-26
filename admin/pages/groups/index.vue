@@ -4,7 +4,7 @@
       <h1>设备分组</h1>
       <span class="muted">分组只做逻辑归属；删除分组为软删，设备记录永不删除</span>
       <span style="flex: 1"></span>
-      <el-button @click="openCreate">新建分组</el-button>
+      <el-button type="primary" @click="openCreate">新建分组</el-button>
       <el-button @click="refreshAll">刷新</el-button>
     </div>
 
@@ -337,8 +337,8 @@ function goDetail(row: any) {
 
 <style scoped>
 .page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.page-head h1 { margin: 0; font-size: 20px; }
-.page-head .muted { font-size: 13px; }
+.page-head h1 { margin: 0; font-size: 20px; white-space: nowrap; flex-shrink: 0; }
+.page-head .muted { font-size: 13px; min-width: 0; }
 
 /* 两栏撑满可用高度，各自独立滚动 */
 .group-layout {

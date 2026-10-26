@@ -257,6 +257,6 @@ async function fetchFile(f: any, download: boolean) {
   word-break: break-all;
 }
 .card-head { display: flex; align-items: center; gap: 10px; }
-.card-head .muted { font-size: 12.5px; }
+.card-head .muted { font-size: 12.5px; color: var(--muted, #94a3b8); }
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 </style>

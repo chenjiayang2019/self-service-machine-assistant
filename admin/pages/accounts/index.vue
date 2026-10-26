@@ -159,7 +159,7 @@ const fmtTime = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '-')
   <div>
     <div class="page-head">
       <h1>账号管理</h1>
-      <span class="muted">每个人一个降权账号，操作日志才能归因到人；密钥只作应急</span>
+      <span class="muted">每个人一个降权账号，操作日志可归因到人</span>
       <span style="flex: 1"></span>
       <el-button @click="navigateTo('/roles')">角色权限说明</el-button>
       <el-button type="primary" @click="openCreate">+ 新建账号</el-button>

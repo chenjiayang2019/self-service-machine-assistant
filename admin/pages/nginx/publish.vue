@@ -114,8 +114,8 @@ async function submit() {
 
 <style scoped>
 .page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.page-head h1 { margin: 0; font-size: 20px; }
-.page-head .muted { font-size: 13px; }
+.page-head h1 { margin: 0; font-size: 20px; white-space: nowrap; flex-shrink: 0; }
+.page-head .muted { font-size: 13px; min-width: 0; }
 .mono { font-family: ui-monospace, monospace; font-size: 12px; }
 .muted { color: var(--muted, #94a3b8); }
 </style>

@@ -94,8 +94,8 @@ async function applyConfig() {
 
 <style scoped>
 .page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.page-head h1 { margin: 0; font-size: 20px; }
-.page-head .muted { font-size: 13px; }
+.page-head h1 { margin: 0; font-size: 20px; white-space: nowrap; flex-shrink: 0; }
+.page-head .muted { font-size: 13px; min-width: 0; }
 
 .cfg-card { width: 100%; }
 .cfg-card :deep(.el-card__body) { padding: 14px 16px; }

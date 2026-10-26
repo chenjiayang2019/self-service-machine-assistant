@@ -143,8 +143,8 @@ async function submit() {
 
 <style scoped>
 .page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.page-head h1 { margin: 0; font-size: 20px; }
-.page-head .muted { font-size: 13px; }
+.page-head h1 { margin: 0; font-size: 20px; white-space: nowrap; flex-shrink: 0; }
+.page-head .muted { font-size: 13px; min-width: 0; }
 
 .pub-card { width: 100%; }
 .pub-form { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
