@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { errText } from '~/composables/useApi'
-useHead({ title: '账号角色 - 自助机后台管理系统' })
+useHead({ title: '账号管理 - 自助机后台管理系统' })
 definePageMeta({
   keepalive: true,
-  help: '账号与角色管理（仅管理员可见）。管理员密钥是超级入口（break-glass）；日常使用请为每个人创建降权账号。停用账号会立即作废其全部会话。'
+  help: '账号管理（仅管理员可见）。管理员密钥是超级入口（break-glass）；日常使用请为每个人创建降权账号。停用账号会立即作废其全部会话。角色能做什么见「角色权限」页。'
 })
 
 const { $api } = useNuxtApp()
@@ -20,17 +20,11 @@ interface AccountRow {
 }
 
 const accounts = ref<AccountRow[]>([])
-const catalog = ref<{
-  permissions: Record<string, string>
-  roles: Record<string, { label: string; permissions: string[] }>
-}>({ permissions: {}, roles: {} })
+const roleCatalog = ref<Record<string, { label: string; permissions: string[] }>>({})
 const loading = ref(false)
 
-const ROLE_TAGS: Record<string, { label: string, type: string }> = {
-  admin: { label: '管理员', type: 'danger' },
-  editor: { label: '运维', type: 'warning' },
-  readonly: { label: '只读', type: 'info' }
-}
+/** 角色下拉的显示名；接口没回来前退回 key，避免出现空选项 */
+const roleLabel = (role: string) => roleCatalog.value[role]?.label ?? role
 
 async function load() {
   loading.value = true
@@ -40,7 +34,7 @@ async function load() {
       $api('/api/admin/accounts/roles')
     ])
     accounts.value = a?.data?.accounts ?? []
-    catalog.value = c?.data ?? { permissions: {}, roles: {} }
+    roleCatalog.value = c?.data?.roles ?? {}
   } catch (e: any) {
     notify(errText(e, '加载账号失败'), false)
   } finally {
@@ -48,6 +42,12 @@ async function load() {
   }
 }
 await load()
+let activatedOnce = false
+onActivated(() => {
+  // 角色可在「角色权限」页增删，回到本页时重拉目录，避免下拉里缺新角色
+  if (activatedOnce) load()
+  activatedOnce = true
+})
 
 // ---------- 新建账号 ----------
 const createOpen = ref(false)
@@ -131,7 +131,7 @@ async function setRole(row: AccountRow, role: string) {
       body: { action: 'set-role', role }
     })
     if (r.code !== 0) throw new Error(r.message || '操作失败')
-    notify(`账号 ${row.username} 角色已调整为 ${ROLE_TAGS[role]?.label ?? role}`)
+    notify(`账号 ${row.username} 角色已调整为 ${roleLabel(role)}`)
     await load()
   } catch (e: any) {
     notify(errText(e, '操作失败'), false)
@@ -158,13 +158,14 @@ const fmtTime = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '-')
 <template>
   <div>
     <div class="page-head">
-      <h1>账号角色</h1>
-      <span class="muted">管理员密钥是超级入口（break-glass）；日常使用请为每个人创建降权账号，操作日志可归因到人</span>
+      <h1>账号管理</h1>
+      <span class="muted">每个人一个降权账号，操作日志才能归因到人；密钥只作应急</span>
       <span style="flex: 1"></span>
+      <el-button @click="navigateTo('/roles')">角色权限说明</el-button>
       <el-button type="primary" @click="openCreate">+ 新建账号</el-button>
     </div>
 
-    <el-card shadow="never" class="mb">
+    <el-card shadow="never">
       <template #header>
         <div class="card-head"><span>账号</span><span class="muted">共 {{ accounts.length }} 个</span></div>
       </template>
@@ -175,7 +176,7 @@ const fmtTime = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '-')
         <el-table-column label="角色" width="110">
           <template #default="{ row }">
             <el-select :model-value="row.role" size="small" style="width: 90px;" @change="(v: string) => setRole(row, v)">
-              <el-option v-for="(info, key) in catalog.roles" :key="key" :value="key" :label="info.label" />
+              <el-option v-for="(info, key) in roleCatalog" :key="key" :value="key" :label="info.label" />
             </el-select>
           </template>
         </el-table-column>
@@ -205,32 +206,6 @@ const fmtTime = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '-')
       </el-table>
     </el-card>
 
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-head">
-          <span>角色与权限</span>
-          <span class="muted">固定三角色；权限点随代码定义（见 server/utils/roles.ts），不做运行时自定义</span>
-        </div>
-      </template>
-      <el-table :data="Object.entries(catalog.permissions)" size="small" stripe scrollbar-always-on>
-        <el-table-column label="权限点" width="170">
-          <template #default="{ row }"><span class="mono">{{ row[0] }}</span></template>
-        </el-table-column>
-        <el-table-column label="说明" min-width="240">
-          <template #default="{ row }">{{ row[1] }}</template>
-        </el-table-column>
-        <el-table-column v-for="(info, key) in catalog.roles" :key="key" :label="info.label" width="100" align="center">
-          <template #default="{ row }">
-            <span v-if="info.permissions.includes(row[0])" class="has-perm">✓</span>
-            <span v-else class="muted">—</span>
-          </template>
-        </el-table-column>
-      </el-table>
-      <p class="muted" style="margin: 10px 0 0; font-size: 12px;">
-        未登记前缀的写接口按 fail-closed 处理：仅管理员可调用（会在操作日志里以 403 暴露，提醒补映射）。
-      </p>
-    </el-card>
-
     <!-- 新建账号 -->
     <el-dialog v-model="createOpen" title="新建账号" width="420px">
       <el-form label-width="90px">
@@ -242,7 +217,7 @@ const fmtTime = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '-')
         </el-form-item>
         <el-form-item label="角色" required>
           <el-select v-model="createForm.role" style="width: 100%;">
-            <el-option v-for="(info, key) in catalog.roles" :key="key" :value="key" :label="info.label" />
+            <el-option v-for="(info, key) in roleCatalog" :key="key" :value="key" :label="info.label" />
           </el-select>
         </el-form-item>
         <el-form-item label="备注">
@@ -272,12 +247,10 @@ const fmtTime = (iso?: string) => (iso ? new Date(iso).toLocaleString() : '-')
 
 <style scoped>
 .page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.page-head h1 { margin: 0; font-size: 20px; }
-.page-head .muted { font-size: 13px; }
+.page-head h1 { margin: 0; font-size: 20px; white-space: nowrap; flex-shrink: 0; }
+.page-head .muted { font-size: 13px; min-width: 0; }
 .card-head { display: flex; align-items: center; gap: 10px; }
 .card-head .muted { font-size: 12.5px; color: var(--muted, #94a3b8); }
-.mb { margin-bottom: 16px; }
 .mono { font-family: ui-monospace, monospace; font-size: 12px; }
 .muted { color: var(--muted, #94a3b8); }
-.has-perm { color: var(--el-color-success, #67c23a); font-weight: 500; }
 </style>

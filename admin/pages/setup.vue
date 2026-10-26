@@ -203,7 +203,7 @@ const fmtUptime = (sec?: number) => {
         <el-progress :percentage="progress" :stroke-width="10" style="flex: 1; margin: 0 16px;" />
         <b>{{ requiredDone }} / {{ requiredTotal }}</b>
       </div>
-      <p class="muted tip">只读令牌与终端密钥硬模式为**可选/建议**项，不计入进度。</p>
+      <p class="muted tip">只读令牌与终端密钥硬模式为「可选/建议」项，不计入进度。</p>
     </el-card>
 
     <!-- 1. 服务与数据库 -->
@@ -254,7 +254,7 @@ const fmtUptime = (sec?: number) => {
         给具体的人建降权账号（运维 / 只读），操作日志才能按人归因。停用账号会立即作废其全部会话。
       </p>
       <p class="hint">👥 建议至少两个管理员账号，避免单点（忘记密码/误停用）。</p>
-      <el-button type="primary" size="small" @click="navigateTo('/accounts')">去「账号角色」创建 →</el-button>
+      <el-button type="primary" size="small" @click="navigateTo('/accounts')">去「账号管理」创建 →</el-button>
     </el-card>
 
     <!-- 4. 只读令牌（可选） -->
@@ -405,7 +405,7 @@ const fmtUptime = (sec?: number) => {
             注意：这一步会打断所有用旧密钥的登录。</p>
         </el-collapse-item>
         <el-collapse-item title="账号全被停用 / 管理员密码都忘了？" name="2">
-          <p>用 <span class="mono">admin</span> + 管理密钥登录（break-glass，不依赖账号表），到「账号角色」页重置密码或启用账号。
+          <p>用 <span class="mono">admin</span> + 管理密钥登录（break-glass，不依赖账号表），到「账号管理」页重置密码或启用账号。
             这也是不建议把密钥日常分发出去的原因——它是最后的兜底。</p>
         </el-collapse-item>
         <el-collapse-item title="切到 PostgreSQL / MySQL 后起不来？" name="3">
@@ -444,8 +444,8 @@ const fmtUptime = (sec?: number) => {
 
 <style scoped>
 .page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.page-head h1 { margin: 0; font-size: 20px; }
-.page-head .muted { font-size: 13px; }
+.page-head h1 { margin: 0; font-size: 20px; white-space: nowrap; flex-shrink: 0; }
+.page-head .muted { font-size: 13px; min-width: 0; }
 .mb { margin-bottom: 16px; }
 .progress-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .tip { margin: 8px 0 0; font-size: 12px; color: var(--muted, #94a3b8); }

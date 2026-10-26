@@ -20,70 +20,88 @@
           </svg>
           <span>概览</span>
         </el-menu-item>
-        <el-menu-item index="/devices">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2.5" y="4" width="19" height="13" rx="2" /><path d="M8 20h8M12 17v3" />
-          </svg>
-          <span>设备台账</span>
-        </el-menu-item>
-        <el-menu-item index="/groups">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" /><path d="M4 11h16" />
-          </svg>
-          <span>设备分组</span>
-        </el-menu-item>
-        <el-menu-item index="/upgrade">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 15V3M7.5 7.5 12 3l4.5 4.5" /><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" />
-          </svg>
-          <span>程序管理</span>
-        </el-menu-item>
-        <el-menu-item index="/nginx">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="18" height="6" rx="2" /><rect x="3" y="14" width="18" height="6" rx="2" />
-            <path d="M7 7h.01M7 17h.01" />
-          </svg>
-          <span>前端管理</span>
-        </el-menu-item>
-        <el-menu-item index="/system">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
-            <circle cx="12" cy="12" r="3.2" />
-          </svg>
-          <span>系统管理</span>
-        </el-menu-item>
-        <el-menu-item index="/config">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 6h16M4 12h16M4 18h16" /><circle cx="9" cy="6" r="2" /><circle cx="15" cy="12" r="2" /><circle cx="8" cy="18" r="2" />
-          </svg>
-          <span>终端配置</span>
-        </el-menu-item>
-        <el-menu-item index="/oplog">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M5 4h11l3 3v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" /><path d="M8 10h8M8 14h8M8 18h5" />
-          </svg>
-          <span>操作日志</span>
-        </el-menu-item>
-        <el-menu-item v-if="role === 'admin'" index="/setup">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 4h9a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8" />
-            <path d="M8 2v6M5 2h6" /><path d="M9 12h6M9 16h4" />
-          </svg>
-          <span>初始化指引</span>
-        </el-menu-item>
-        <el-menu-item v-if="role === 'admin'" index="/accounts">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="9" cy="8" r="3.2" /><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19" />
-            <circle cx="16.5" cy="9.5" r="2.6" /><path d="M15.5 14.7c2.4.2 4.2 1.6 4.8 4.1" />
-          </svg>
-          <span>账号角色</span>
-        </el-menu-item>
-        <el-menu-item index="/logs">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="4" width="16" height="16" rx="2" /><path d="M8 9h8M8 13h8M8 17h5" />
-          </svg>
-          <span>运行日志</span>
-        </el-menu-item>
+
+        <el-menu-item-group title="设备管理">
+          <el-menu-item index="/devices">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2.5" y="4" width="19" height="13" rx="2" /><path d="M8 20h8M12 17v3" />
+            </svg>
+            <span>设备台账</span>
+          </el-menu-item>
+          <el-menu-item index="/groups">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" /><path d="M4 11h16" />
+            </svg>
+            <span>设备分组</span>
+          </el-menu-item>
+        </el-menu-item-group>
+
+        <el-menu-item-group title="发布中心">
+          <el-menu-item index="/upgrade">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 15V3M7.5 7.5 12 3l4.5 4.5" /><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" />
+            </svg>
+            <span>程序管理</span>
+          </el-menu-item>
+          <el-menu-item index="/nginx">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="6" rx="2" /><rect x="3" y="14" width="18" height="6" rx="2" />
+              <path d="M7 7h.01M7 17h.01" />
+            </svg>
+            <span>前端管理</span>
+          </el-menu-item>
+          <el-menu-item index="/system">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
+              <circle cx="12" cy="12" r="3.2" />
+            </svg>
+            <span>系统管理</span>
+          </el-menu-item>
+        </el-menu-item-group>
+
+        <el-menu-item-group title="配置与日志">
+          <el-menu-item index="/config">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 6h16M4 12h16M4 18h16" /><circle cx="9" cy="6" r="2" /><circle cx="15" cy="12" r="2" /><circle cx="8" cy="18" r="2" />
+            </svg>
+            <span>终端配置</span>
+          </el-menu-item>
+          <el-menu-item index="/oplog">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 4h11l3 3v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" /><path d="M8 10h8M8 14h8M8 18h5" />
+            </svg>
+            <span>操作日志</span>
+          </el-menu-item>
+          <el-menu-item index="/logs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="4" width="16" height="16" rx="2" /><path d="M8 9h8M8 13h8M8 17h5" />
+            </svg>
+            <span>运行日志</span>
+          </el-menu-item>
+        </el-menu-item-group>
+
+        <el-menu-item-group v-if="role === 'admin'" title="平台设置">
+          <el-menu-item index="/setup">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 4h9a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8" />
+              <path d="M8 2v6M5 2h6" /><path d="M9 12h6M9 16h4" />
+            </svg>
+            <span>初始化指引</span>
+          </el-menu-item>
+          <el-menu-item index="/accounts">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="9" cy="8" r="3.2" /><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19" />
+              <circle cx="16.5" cy="9.5" r="2.6" /><path d="M15.5 14.7c2.4.2 4.2 1.6 4.8 4.1" />
+            </svg>
+            <span>账号管理</span>
+          </el-menu-item>
+          <el-menu-item index="/roles">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l7 3v5c0 4.6-3 8.2-7 10-4-1.8-7-5.4-7-10V6z" /><path d="M9.3 11.8l1.9 1.9 3.6-3.8" />
+            </svg>
+            <span>角色权限</span>
+          </el-menu-item>
+        </el-menu-item-group>
       </el-menu>
       <div class="sidebar-foot">控制中心 · Admin</div>
     </el-aside>
@@ -115,7 +133,7 @@
       >
         <template #title>
           系统尚未创建任何账号——目前只能用管理员密钥登录。建议先
-          <router-link to="/accounts" style="font-weight: 500;">前往「账号角色」</router-link>
+          <router-link to="/accounts" style="font-weight: 500;">前往「账号管理」</router-link>
           为日常使用创建降权账号，密钥仅留作应急入口。完整步骤与逐项状态见
           <router-link to="/setup" style="font-weight: 500;">初始化指引</router-link>。
         </template>
@@ -165,10 +183,23 @@
 }
 .brand-text { color: #e2e8f0; font-weight: 600; font-size: 14px; }
 
-.side-menu { border-right: none; flex: 1; }
+.side-menu {
+  border-right: none; flex: 1;
+  overflow-y: auto;
+  /* 侧栏只超出几十像素（小高度屏），隐藏经典滚动条；scrollbar-color 在 Chromium 下生效后无需 ::-webkit-* */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
+}
+.side-menu :deep(.el-menu-item-group__title) {
+  padding: 10px 16px 3px 18px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  color: #7d8ba1;
+}
 .side-menu :deep(.el-menu-item) {
-  height: 42px; line-height: 42px;
-  margin: 2px 8px; border-radius: 6px;
+  height: 40px; line-height: 40px;
+  margin: 1.5px 8px; border-radius: 6px;
   font-size: 13.5px;
 }
 .side-menu :deep(.el-menu-item svg) { width: 16px; height: 16px; margin-right: 8px; }
@@ -347,7 +378,8 @@ const TITLE_RULES: ReadonlyArray<readonly [prefix: string, title: string]> = [
   ['/config', '终端配置'],
   ['/oplog', '操作日志'],
   ['/logs', '运行日志'],
-  ['/accounts', '账号角色'],
+  ['/accounts', '账号管理'],
+  ['/roles', '角色权限'],
   ['/setup', '初始化指引']
 ]
 
@@ -471,7 +503,7 @@ const needsBootstrap = ref(false)
 const roleLabel = ref('管理员')
 const chipText = computed(() => (username.value ? `${username.value} · ${roleLabel.value}` : roleLabel.value))
 const identityTitle = computed(() => {
-  if (roleLabel.value === '只读') return '只读：可查看，不可下发 / 修改'
+  if (role.value === 'readonly') return '只读：可查看，不可下发 / 修改'
   if (username.value) return `账号登录：${username.value}（角色 ${roleLabel.value}）`
   return '管理员密钥登录（超级入口）'
 })
@@ -483,13 +515,13 @@ async function refreshIdentity() {
     role.value = me?.data?.role ?? ''
     username.value = me?.data?.username ?? ''
     needsBootstrap.value = me?.data?.hasAccounts === false
-    const labels: Record<string, string> = { admin: '管理员', editor: '运维', readonly: '只读' }
-    if (role.value) roleLabel.value = labels[role.value] ?? role.value
+    // 角色名称来自服务端（角色可自定义，本地不再维护一份映射）
+    roleLabel.value = String(me?.data?.roleLabel ?? me?.data?.role ?? '') || '管理员'
   } catch { /* 未登录 / 取不到就按默认展示 */ }
 }
 
 onMounted(refreshIdentity)
-// 「账号角色」页建号/停用后，横幅与徽标要跟着变 —— 路由变化时重拉一次身份
+// 「账号管理」页建号/停用后，横幅与徽标要跟着变 —— 路由变化时重拉一次身份
 watch(() => route.path, () => { refreshIdentity() })
 
 const onLogout = async () => {

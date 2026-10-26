@@ -48,6 +48,7 @@ const check = (name, ok, extra = '') => {
   check('全新库：迁移到最新版本', r.to === LATEST, JSON.stringify(r))
   check('全新库：devices 表已建', db.prepare("SELECT name FROM sqlite_master WHERE name='devices'").all().length === 1)
   check('全新库：nginx_tasks.action 列存在', hasColumn(db, 'nginx_tasks', 'action'))
+  check('全新库：admin_roles 表已建（角色可自定义）', db.prepare("SELECT name FROM sqlite_master WHERE name='admin_roles'").all().length === 1)
   check(`全新库：user_version = ${LATEST}`, version(db) === LATEST)
   check('全新库：v2 因列已存在被跳过（不报 duplicate）', r.skipped.includes('nginx-tasks-action-column'), JSON.stringify(r.skipped))
   db.close()

@@ -526,6 +526,119 @@ try {
   await checkAsync('自检用例组异常', async () => { throw String(e && e.message || e) })
 }
 
+// ---------- 14. 角色 CRUD：自定义角色可增删改，管理员锁定，占用中禁止删除 ----------
+// 角色从「代码里写死的三档」改成数据库表后，最容易坏的是三件事：
+//   1) 管理员被误改/误删（权限锁死的最后一道闸）；
+//   2) 删除仍有账号的角色 → 账号的 role 变成孤儿，永远无写权限且页面显示 key；
+//   3) 创建的权限点拼错 → 角色存在但永远匹配不上。
+const QA_ROLE_LABEL = `qa-role-${Date.now().toString(36)}`
+const QA_ROLE_USER = `qa-role-user-${Date.now().toString(36)}`.slice(0, 32)
+const QA_ROLE_PASS = 'qa-pass-12345'
+let qaRoleKey = ''
+let qaRoleUserId = 0
+
+async function api(method, url, body) {
+  const res = await fetch(BASE + url, {
+    method,
+    headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  })
+  const text = await res.text()
+  let json = null
+  try { json = JSON.parse(text) } catch { /* 非 JSON */ }
+  return { status: res.status, json, text }
+}
+
+try {
+  const listed = await api('GET', '/api/admin/roles')
+  await checkAsync('GET /api/admin/roles 含内置三角色且管理员锁定', async () => {
+    if (listed.status !== 200) return `期望 200，实际 ${listed.status}`
+    const d = listed.json?.data ?? {}
+    const list = d.roles ?? []
+    for (const key of ['admin', 'editor', 'readonly']) {
+      const r = list.find(x => x.key === key)
+      if (!r) return `缺内置角色 ${key}`
+      if (!r.builtin) return `${key} 未标记为内置`
+    }
+    const admin = list.find(x => x.key === 'admin')
+    if (!admin.locked) return '管理员角色未锁定（可被改/删）'
+    const total = Object.keys(d.permissions ?? {}).length
+    if (admin.permissions.length !== total) {
+      return `管理员权限不是全部：${admin.permissions.length}/${total}`
+    }
+    if (typeof admin.accountCount !== 'number') return '角色缺 accountCount（页面账号数列会显示 undefined）'
+  })
+
+  await checkAsync('创建自定义角色（权限点原样返回）', async () => {
+    const r = await api('POST', '/api/admin/roles', { label: QA_ROLE_LABEL, permissions: ['view', 'publish.upgrade'] })
+    if (r.status !== 200) return `期望 200，实际 ${r.status}：${r.text.slice(0, 120)}`
+    const role = r.json?.data?.role
+    qaRoleKey = role?.key ?? ''
+    if (!qaRoleKey.startsWith('custom_')) return `自定义角色 key 不符合预期：${qaRoleKey}`
+    if (role.builtin || role.locked) return '自定义角色不应是内置/锁定'
+    if (!role.permissions.includes('publish.upgrade')) return `权限点丢失：${JSON.stringify(role.permissions)}`
+  })
+
+  await checkAsync('编辑自定义角色权限（PATCH）', async () => {
+    if (!qaRoleKey) return '上一步未创建角色'
+    const r = await api('PATCH', `/api/admin/roles/${encodeURIComponent(qaRoleKey)}`, {
+      permissions: ['view', 'publish.nginx']
+    })
+    if (r.status !== 200) return `期望 200，实际 ${r.status}：${r.text.slice(0, 120)}`
+    const perms = r.json?.data?.role?.permissions ?? []
+    if (!perms.includes('publish.nginx') || perms.includes('publish.upgrade')) {
+      return `权限未按预期更新：${JSON.stringify(perms)}`
+    }
+  })
+
+  await checkAsync('角色名称重复必须 400', async () => {
+    const r = await api('POST', '/api/admin/roles', { label: QA_ROLE_LABEL, permissions: ['view'] })
+    if (r.status !== 400) return `期望 400，实际 ${r.status}`
+    const msg = r.json?.data?.message ?? r.json?.message ?? ''
+    if (!/已存在/.test(msg)) return `400 但文案没说明重复：「${msg}」`
+  })
+
+  await checkAsync('修改管理员权限必须 400（默认管理员权限不可删除）', async () => {
+    const r = await api('PATCH', '/api/admin/roles/admin', { permissions: [] })
+    if (r.status !== 400) return `期望 400，实际 ${r.status}（管理员权限被改了）`
+    const after = await api('GET', '/api/admin/roles')
+    const admin = (after.json?.data?.roles ?? []).find(x => x.key === 'admin')
+    const total = Object.keys(after.json?.data?.permissions ?? {}).length
+    if (!admin || admin.permissions.length !== total) return '管理员权限被改动后不是全部权限点'
+  })
+
+  await checkAsync('删除管理员角色必须 400', async () => {
+    const r = await api('DELETE', '/api/admin/roles/admin')
+    if (r.status !== 400) return `期望 400，实际 ${r.status}（管理员角色被删了）`
+  })
+
+  await checkAsync('仍有账号使用的角色禁止删除（400 且点名账号）', async () => {
+    if (!qaRoleKey) return '自定义角色未创建'
+    const acc = await api('POST', '/api/admin/accounts', {
+      username: QA_ROLE_USER, password: QA_ROLE_PASS, role: qaRoleKey, note: '契约测试'
+    })
+    if (acc.status !== 200) return `建号失败 ${acc.status}：${acc.text.slice(0, 120)}`
+    qaRoleUserId = Number(acc.json?.data?.account?.id ?? 0)
+    const del = await api('DELETE', `/api/admin/roles/${encodeURIComponent(qaRoleKey)}`)
+    if (del.status !== 400) return `期望 400，实际 ${del.status}（账号的角色变成孤儿）`
+    const msg = del.json?.data?.message ?? del.json?.message ?? ''
+    if (!/账号/.test(msg)) return `400 但文案没提到占用账号：「${msg}」`
+  })
+} catch (e) {
+  await checkAsync('角色用例组异常', async () => { throw String((e && e.message) || e) })
+} finally {
+  try {
+    if (qaRoleUserId) {
+      await api('DELETE', `/api/admin/accounts/${qaRoleUserId}`)
+    } else {
+      const list = await api('GET', '/api/admin/accounts')
+      const row = (list.json?.data?.accounts ?? []).find(a => a.username === QA_ROLE_USER)
+      if (row) await api('DELETE', `/api/admin/accounts/${row.id}`)
+    }
+    if (qaRoleKey) await api('DELETE', `/api/admin/roles/${encodeURIComponent(qaRoleKey)}`)
+  } catch { /* 清理失败不影响结论 */ }
+}
+
 // ---------- 汇总 ----------
 console.log(`  结果: ${pass} 通过, ${fail} 失败`)
 if (fail) {

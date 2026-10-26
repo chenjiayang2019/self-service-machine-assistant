@@ -6,7 +6,7 @@
  */
 import { resolveIdentity } from '../../utils/admin-identity'
 import { countAccounts } from '../../utils/admin-accounts'
-import { ROLE_PRESETS } from '../../utils/roles'
+import { roleLabel, rolePermissions } from '../../utils/admin-roles'
 import { fail } from '../../utils/http-error'
 
 export default defineEventHandler((event) => {
@@ -22,11 +22,11 @@ export default defineEventHandler((event) => {
         code: 0,
         data: {
             role: identity.role,
+            roleLabel: roleLabel(identity.role),
             username: identity.username,
             actor: identity.actor,
             kind: identity.kind,
-            permissions: (ROLE_PRESETS as any)[identity.role]?.permissions
-                ?? ROLE_PRESETS.readonly.permissions,
+            permissions: rolePermissions(identity.role),
             // 尚无任何账号 = 还在做首次初始化：顶栏提示去创建账号
             hasAccounts: countAccounts() > 0
         }

@@ -56,7 +56,7 @@ async function onSubmit() {
   <div class="login-page">
     <form class="login-card" @submit.prevent="onSubmit">
       <h1>自助机后台管理系统</h1>
-      <p class="sub">日常账号：输入用户名与密码（没有账号请管理员在「账号角色」页创建）。</p>
+      <p class="sub">日常账号：输入用户名与密码（没有账号请管理员在「账号管理」页创建）。</p>
       <p class="sub">
         管理员（应急）：用户名填 <span class="mono">admin</span>，密码填服务器
         <span class="mono">data/admin-token</span> 里的管理密钥。

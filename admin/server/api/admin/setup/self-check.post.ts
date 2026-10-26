@@ -5,7 +5,7 @@
  *   1) schema      —— 库迁移是否就绪（版本追上最新）
  *   2) accounts    —— 是否有至少一个启用的管理员账号
  *   3) permMap     —— 写接口的权限映射是否有遗漏（fail-closed 前的最后一道闸）
- *   4) roles       —— 三角色引用的权限点是否都在目录里（拼错=静默永不匹配）
+ *   4) roles       —— 全部角色（含自定义）引用的权限点是否都在目录里（拼错=静默永不匹配）
  *   5) build       —— .output 是否比源码新（改了代码忘构建是最高频的部署事故）
  *   6) backup      —— 最近一份备份能不能打开且含表（备份「看起来有」≠ 能用）
  *   7) terminalKey —— 硬模式下是否还有终端在缺密钥（防误切）
@@ -18,7 +18,8 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { db, DB_DRIVER, DATA_DIR } from '../../../utils/store-db'
 import { SCHEMA_VERSION } from '../../../utils/migrations'
-import { permissionForRequest, PERMISSIONS, ROLE_PRESETS } from '../../../utils/roles'
+import { permissionForRequest, PERMISSIONS, LOCKED_ROLE } from '../../../utils/roles'
+import { listRoles } from '../../../utils/admin-roles'
 import { resolveReadonlyToken, resolveAdminToken } from '../../../utils/admin-token'
 import { recordAdminOperation } from '../../../utils/store'
 import { identityOf } from '../../../utils/admin-identity'
@@ -84,25 +85,30 @@ function checkPermMap(): CheckItem {
 }
 
 function checkRoles(): CheckItem {
-    // 三角色引用的权限点必须都在目录里：拼错一个字母（如 publish.ngnix）不会报错，
-    // 只会「这个角色永远没这个权限」，极难发现 —— 在这里静态兜住。
+    // 数据库里的角色（含自定义）引用的权限点必须都在目录里：拼错一个字母（如 publish.ngnix）
+    // 不会报错，只会「这个角色永远没这个权限」—— 在这里兜住。
+    const roles = listRoles()
     const bad: string[] = []
-    for (const [role, preset] of Object.entries(ROLE_PRESETS)) {
-        for (const perm of preset.permissions) {
-            if (!(perm in PERMISSIONS)) bad.push(`${role}:${perm}`)
+    for (const role of roles) {
+        for (const perm of role.permissions) {
+            if (!(perm in PERMISSIONS)) bad.push(`${role.key}:${perm}`)
         }
     }
-    const emptyRoles = Object.entries(ROLE_PRESETS)
-        .filter(([, p]) => p.permissions.length === 0)
-        .map(([r]) => r)
-    const ok = bad.length === 0 && emptyRoles.length === 0
+    const emptyBuiltin = roles
+        .filter(r => r.builtin && r.permissions.length === 0)
+        .map(r => r.key)
+    const admin = roles.find(r => r.key === LOCKED_ROLE)
+    const ok = bad.length === 0 && emptyBuiltin.length === 0 && !!admin?.locked
     return {
         key: 'roles', label: '角色权限点自洽',
         ok,
         detail: ok
-            ? `三角色引用的权限点全部存在于目录（共 ${Object.keys(PERMISSIONS).length} 个权限点）`
-            : [bad.length ? `未定义的权限点：${bad.join('、')}` : '', emptyRoles.length ? `空权限角色：${emptyRoles.join('、')}` : '']
-                .filter(Boolean).join('；')
+            ? `${roles.length} 个角色引用的权限点全部存在于目录（共 ${Object.keys(PERMISSIONS).length} 个权限点）`
+            : [
+                bad.length ? `未定义的权限点：${bad.join('、')}` : '',
+                emptyBuiltin.length ? `空权限的内置角色：${emptyBuiltin.join('、')}` : '',
+                admin?.locked ? '' : '内置管理员角色缺失或未锁定（可通过重启服务自动补回）'
+            ].filter(Boolean).join('；')
     }
 }
 

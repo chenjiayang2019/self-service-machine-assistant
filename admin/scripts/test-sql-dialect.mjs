@@ -86,6 +86,8 @@ check(
 )
 check('MySQL datetime(now) → NOW()', toMySql("SELECT datetime('now')"), 'SELECT NOW()')
 check('MySQL key 列加反引号', toMySql('SELECT key, value FROM t'), 'SELECT `key`, value FROM t')
+// 角色表的主键叫 role_key：不能因为 MySQL 的关键字替换规则把后缀 key 也加反引号（会变成 role_`key`）
+check('MySQL role_key 不被当成保留字', toMySql('CREATE TABLE admin_roles (role_key TEXT PRIMARY KEY)'), 'CREATE TABLE admin_roles (role_key VARCHAR(255) PRIMARY KEY)')
 checkMatch('MySQL 不误伤 ON DUPLICATE KEY 关键字', toMySql('INSERT INTO t (a) VALUES (?) ON CONFLICT(a) DO UPDATE SET key = excluded.key'), /ON DUPLICATE KEY UPDATE `key` = VALUES\(`key`\)/)
 
 // ---------- 同步桥协议（echo worker，不需要数据库） ----------

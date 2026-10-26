@@ -311,6 +311,24 @@ export const MIGRATIONS: Migration[] = [
       );
       CREATE INDEX IF NOT EXISTS idx_self_checks_id ON self_checks(id DESC);
     `
+  },
+  {
+    version: 9,
+    name: 'admin-roles-table',
+    // 角色从「代码里写死的三个预设」升级为数据库表：支持自定义角色、编辑权限点。
+    // 内置三角色的种子不放在这里，而是由 admin-roles.ts 的 ensureBuiltinRoles() 在启动时补齐
+    // （权限清单只有一份来源 = roles.ts，避免迁移里复制一份后两边漂移）。
+    sql: `
+      CREATE TABLE IF NOT EXISTS admin_roles (
+        role_key    TEXT PRIMARY KEY,
+        label       TEXT NOT NULL,
+        permissions TEXT NOT NULL,                      -- JSON 数组：权限点 key（TEXT 不带默认值，兼容 MySQL）
+        builtin     INTEGER NOT NULL DEFAULT 0,
+        locked      INTEGER NOT NULL DEFAULT 0,          -- 1 = 管理员角色：不可改、不可删
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+      );
+    `
   }
 ]
 

@@ -7,7 +7,7 @@
  */
 import crypto from 'node:crypto'
 import { db } from './store-db'
-import { isKnownRole } from './roles'
+import { assertAssignableRole } from './admin-roles'
 
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000
 
@@ -34,7 +34,7 @@ function assertPassword(pw: string) {
 }
 
 function assertRole(role: string) {
-    if (!isKnownRole(role)) throw new Error(`未知角色：${role}（可选 admin / editor / readonly）`)
+    assertAssignableRole(role)
 }
 
 export interface AccountRow {

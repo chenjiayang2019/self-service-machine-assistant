@@ -1,6 +1,7 @@
 import { recordAdminOperation } from '../utils/store'
 import { resolveIdentity } from '../utils/admin-identity'
-import { permissionForRequest, roleHasPermission, PERMISSIONS, roleLabel } from '../utils/roles'
+import { permissionForRequest, PERMISSIONS } from '../utils/roles'
+import { roleHasPermission, roleLabel } from '../utils/admin-roles'
 import { fail } from '../utils/http-error'
 
 /**

@@ -1,13 +1,15 @@
 /**
- * 角色与权限目录（**固定三角色**，权限点在代码里定义）。
+ * 权限目录与内置角色的**初始定义**。
  *
- * 为什么不做自定义角色：内网运维台的使用者是个位数，三档足够；
- * 权限点收在代码里，「谁能干什么」翻这个文件即可，不依赖数据库里的配置被改坏。
+ * 权限点固定在代码里（新增能力就加一条，见 PERMISSIONS）；角色本身存数据库
+ * （admin_roles，迁移 v9），可以在「角色权限」页增删改。
+ * 内置三个角色由迁移种入：管理员锁定（权限恒为全部、不可改不可删），
+ * 运维 / 只读可改权限但不可删除。
  *
- * 权限点语义：
- *   - 不带权限点 = 只需要登录（GET/HEAD 查看类）；
- *   - 带权限点   = 写操作，中间件按「路径前缀 → 权限点」映射后校验角色。
+ * 运行时读取角色请用 server/utils/admin-roles.ts（roleLabel / rolePermissions /
+ * roleHasPermission），不要在这里做 DB 查询 —— 本文件保持纯常量，供种子与静态校验使用。
  */
+
 export const PERMISSIONS: Record<string, string> = {
     view: '查看全部页面与数据',
     'publish.upgrade': '发布程序升级',
@@ -20,30 +22,24 @@ export const PERMISSIONS: Record<string, string> = {
     'accounts.manage': '账号与角色管理'
 }
 
-export type AdminRole = 'admin' | 'editor' | 'readonly'
+export const BUILTIN_ROLE_KEYS = ['admin', 'editor', 'readonly'] as const
+export type BuiltinRole = typeof BUILTIN_ROLE_KEYS[number]
 
-export const ROLE_PRESETS: Record<AdminRole, { label: string; permissions: string[] }> = {
-    // 管理员：全部权限（管理员密钥同权）
+export const BUILTIN_ROLES: Record<BuiltinRole, { label: string; permissions: string[] }> = {
     admin: { label: '管理员', permissions: Object.keys(PERMISSIONS) },
     // 运维：日常发布与设备管理；不含系统命令（重启/关机）、审计清理、账号管理
     editor: {
         label: '运维',
         permissions: ['view', 'publish.upgrade', 'publish.nginx', 'devices.write', 'config.write', 'logs.manage']
     },
-    // 只读：仅查看
     readonly: { label: '只读', permissions: ['view'] }
 }
 
-export function isKnownRole(role: string): role is AdminRole {
-    return role === 'admin' || role === 'editor' || role === 'readonly'
-}
+/** 管理员角色锁定：权限恒为全部，不可编辑、不可删除 */
+export const LOCKED_ROLE = 'admin'
 
-export function roleLabel(role: string): string {
-    return isKnownRole(role) ? ROLE_PRESETS[role].label : role
-}
-
-export function roleHasPermission(role: string, perm: string): boolean {
-    return isKnownRole(role) && ROLE_PRESETS[role].permissions.includes(perm)
+export function isBuiltinRole(key: string): key is BuiltinRole {
+    return (BUILTIN_ROLE_KEYS as readonly string[]).includes(key)
 }
 
 /**
@@ -62,6 +58,7 @@ const WRITE_PERM_BY_PREFIX: Array<[string, string]> = [
     ['/api/admin/devices', 'devices.write'],
     ['/api/admin/groups', 'devices.write'],
     ['/api/admin/accounts', 'accounts.manage'],
+    ['/api/admin/roles', 'accounts.manage'],
     // 初始化参数（只读令牌 / 终端密钥模式 / 立即备份）属于管理员动作
     ['/api/admin/setup', 'accounts.manage']
 ]

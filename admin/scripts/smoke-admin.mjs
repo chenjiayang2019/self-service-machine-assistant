@@ -47,7 +47,8 @@ const ROUTES = [
   ['/config', '终端配置'],
   ['/oplog', '操作日志'],
   ['/logs', '运行日志'],
-  ['/accounts', '账号角色'],
+  ['/accounts', '账号管理'],
+  ['/roles', '角色权限'],
   ['/setup', '初始化指引']
 ]
 
