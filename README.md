@@ -1,5 +1,6 @@
 # 自助机助手 —— 终端 + 控制中心
 
+[![CI](https://github.com/chenjiayang2019/self-service-machine-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/chenjiayang2019/self-service-machine-assistant/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Mulan%20PSL%20v2-green.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-6.0-512BD4.svg)](https://dotnet.microsoft.com/)
 [![Nuxt](https://img.shields.io/badge/Nuxt-3-00DC82.svg)](https://nuxt.com/)
