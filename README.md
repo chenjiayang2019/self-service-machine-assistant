@@ -795,8 +795,8 @@ var base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(deviceId))
 
 ```bash
 cd admin
-npm install
-npm run build
+pnpm install            # 以 pnpm-lock.yaml 为准
+pnpm build
 node .output/server/index.mjs   # 默认 :3000
 ```
 

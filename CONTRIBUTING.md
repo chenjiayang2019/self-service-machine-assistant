@@ -26,8 +26,8 @@ dotnet build ThisDLL.csproj -c Release
 
 ```bash
 cd admin
-npm ci
-npm run dev      # http://localhost:3000
+pnpm install      # 以 pnpm-lock.yaml 为准，不要用 npm ci
+pnpm dev          # http://localhost:3000
 ```
 
 首次启动会自动生成 `admin/data/admin.db` 与 `admin/data/admin-token`。**这两个文件不会也不该入库**（`verify.sh` 会拦）。
