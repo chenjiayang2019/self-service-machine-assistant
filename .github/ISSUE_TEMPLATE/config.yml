@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用 / 部署 / 对接问题
+    url: https://github.com/chenjiayang2019/self-service-machine-assistant/discussions
+    about: 摄像头对接、WebView2 离线运行时、内网穿透、NAT 后纳管等使用问题请先到 Discussions 提问，不占 issue 列表。
+  - name: 安全问题
+    url: https://github.com/chenjiayang2019/self-service-machine-assistant/security/advisories/new
+    about: 请勿公开提交漏洞细节，通过私下渠道报告。

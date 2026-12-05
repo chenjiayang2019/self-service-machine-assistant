@@ -1,0 +1,85 @@
+name: Bug 报告
+description: 终端、控制中心或插件的行为与预期不符
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先搜索已有 issue，避免重复。
+
+        > **脱敏提醒**：不要在内容中粘贴 `X-Terminal-Key`、`admin-token`、内网 IP / 域名、设备台账截图中的真实单位名称。
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: 出问题的组件
+      options:
+        - 终端（.NET 6）
+        - 控制中心（Nuxt 3）
+        - 插件 - 摄像头
+        - 插件 - nginx
+        - 插件 - 系统
+        - 构建 / 发布 / 升级
+        - 文档
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本号
+      description: 终端「关于」页或控制中心「设备台账」可见，也可在 `ThisDLL.csproj` 的 `<Version>` 中确认
+      placeholder: 例：2.1.1
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 现象与期望
+      description: 实际发生了什么？你期望它怎样？
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开控制中心「设备台账」
+        2. 对设备 xxx 下发 ...
+        3. 终端表现为 ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 终端操作系统
+      options:
+        - Windows 10
+        - Windows 11
+        - "Windows Server 2019 / 2022"
+        - 不涉及（仅控制中心）
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志
+      description: 终端 `logs/` 下当天日志，或控制中心「运行日志」页面导出的片段。**请先脱敏**。
+      render: shell
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 自查确认
+      options:
+        - label: 我已搜索过现有 issue，未发现重复
+          required: true
+        - label: 我已移除日志中的密钥、令牌与内网地址
+          required: true

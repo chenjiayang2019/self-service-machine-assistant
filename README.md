@@ -933,6 +933,12 @@ node .output/server/index.mjs   # 默认 :3000
 
 ---
 
+## 参与贡献
+
+- 改动前请先看 [CONTRIBUTING.md](CONTRIBUTING.md)，提交前跑 `bash scripts/verify.sh --fast`
+- 版本变更记录见 [CHANGELOG.md](CHANGELOG.md)
+- 使用与部署类问题请到 [Discussions](https://github.com/chenjiayang2019/self-service-machine-assistant/discussions)，缺陷与新功能请用 issue 模板
+
 ## 许可证
 
 本项目基于 [木兰宽松许可证，第 2 版（Mulan PSL v2）](LICENSE) 开源。该许可证经 OSI 认证，允许自由使用、修改与分发，商用亦无需额外授权。

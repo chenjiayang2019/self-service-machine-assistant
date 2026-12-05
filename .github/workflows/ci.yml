@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 仓库审计：源码覆盖 / 凭据泄漏 / 静默 catch 棘轮。
+  # 复用 scripts/verify.sh 的 --fast 模式，与本地 pre-push 钩子完全同一套规则，
+  # 避免出现「本地过了 CI 挂」或反过来的情况。
+  audit:
+    name: 仓库审计
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 源码覆盖 / 凭据 / 静默异常审计
+        run: bash scripts/verify.sh --fast
+
+  # 控制中心（Nuxt 3）：可跨平台，覆盖依赖解析、SQLite 迁移回归、生产构建。
+  admin:
+    name: 控制中心构建
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: schema 迁移回归
+        working-directory: .
+        run: node --experimental-strip-types --experimental-sqlite admin/scripts/test-migrations.mjs
+
+      - name: 任务协议 / SQL 方言回归
+        working-directory: .
+        run: |
+          node --experimental-strip-types admin/scripts/test-task-protocol.mjs
+          node --experimental-strip-types admin/scripts/test-sql-dialect.mjs
+
+      - name: 生产构建
+        run: npm run build
+
+  # 终端（.NET 6 + WinRT 投影）：目标框架带 Windows SDK 版本号，
+  # 只能在 Windows runner 上构建。
+  terminal:
+    name: 终端构建 + 单元测试
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+
+      - name: 还原（镜像源兜底）
+        run: |
+          dotnet restore ThisDLL.csproj
+          dotnet restore tests/ThisDLL.Tests/ThisDLL.Tests.csproj
+
+      - name: 构建终端
+        run: dotnet build ThisDLL.csproj -c Release --no-restore
+
+      - name: 单元测试
+        run: dotnet test tests/ThisDLL.Tests/ThisDLL.Tests.csproj -c Release
