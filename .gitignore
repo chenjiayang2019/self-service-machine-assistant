@@ -65,3 +65,9 @@ TestResults/
 
 # 发行包（构建产物，通过控制中心「程序管理」上传分发，不入库）
 /releases/
+
+# AI assistant session notes (local only)
+.workbuddy/
+
+# Editor logs (local only)
+.trae/log/

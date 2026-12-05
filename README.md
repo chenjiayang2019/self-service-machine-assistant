@@ -1,5 +1,9 @@
 # 自助机助手 —— 终端 + 控制中心
 
+[![License](https://img.shields.io/badge/license-Mulan%20PSL%20v2-green.svg)](LICENSE)
+[![.NET](https://img.shields.io/badge/.NET-6.0-512BD4.svg)](https://dotnet.microsoft.com/)
+[![Nuxt](https://img.shields.io/badge/Nuxt-3-00DC82.svg)](https://nuxt.com/)
+
 > **简介**
 > 自助机助手是无人值守场景的「终端 + 控制中心」方案。终端（.NET 6）负责摄像头采集、视频流与开机全屏 kiosk，并插件化扩展前端与系统能力；控制中心（Nuxt 3）集中管理设备台账、升级、配置下发与操作/运行日志。两端采用「终端拉取 + 任务下发」，内网或 NAT 后亦可纳管；配置按「设备覆盖 > 全局默认 > 本地配置」合并，不改写终端本地文件。
 
@@ -931,7 +935,7 @@ node .output/server/index.mjs   # 默认 :3000
 
 ## 许可证
 
-MIT License
+本项目基于 [木兰宽松许可证，第 2 版（Mulan PSL v2）](LICENSE) 开源。该许可证经 OSI 认证，允许自由使用、修改与分发，商用亦无需额外授权。
 
 ## 更新日志
 
